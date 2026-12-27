@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+*.dll
+build/
+dist/
+models/
+*.spec
+*.ico
+*.png
+!docs/theplayer.png
+*.lnk
+.env
+.env.*

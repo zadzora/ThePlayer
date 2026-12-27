@@ -1,0 +1,106 @@
+import json
+import hashlib
+from pathlib import Path
+import sys
+import tempfile
+
+from PySide6.QtCore import QObject, QProcess, QTimer, Signal, QStandardPaths
+
+
+class Jobs(QObject):
+    progress = Signal(str)
+    finished = Signal(str)
+    ready = Signal(str, str)
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.proc = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.poll)
+        self.cache = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)) / "Captions"
+
+    def key(self, media, track, source=""):
+        parts = [track]
+        for path in (media, source):
+            if path:
+                file = Path(path)
+                stat = file.stat()
+                parts.append([str(file.resolve()).casefold(),stat.st_size,stat.st_mtime_ns])
+        return self.cache / (hashlib.sha256(json.dumps(parts).encode()).hexdigest()+".json")
+
+    def restore(self, media, track, source=""):
+        try:
+            data = json.loads(self.key(media,track,source).read_text("utf8"))
+            output = (self.cache / data["file"]).resolve()
+            if self.cache not in output.parents or not output.is_file():
+                return False
+            self.ready.emit(str(output),data["name"])
+            return True
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
+
+    def start(self, media, track, duration, source="", target="", language=""):
+        self.cancel()
+        self.index = self.key(media,track,source)
+        self.cache.mkdir(parents=True, exist_ok=True)
+        self.folder = Path(tempfile.mkdtemp(dir=self.cache))
+        self.output = self.folder / ("sync.ass" if source.lower().endswith((".ass", ".ssa")) else "subtitles.srt")
+        self.name = "Synchronizované" if source else "AI · " + (target.upper() or "Originál")
+        job = dict(media=media, track=track, duration=duration, source=source,
+                   target=target, language=language, out=str(self.output))
+        (self.folder/"request.json").write_text(json.dumps(job), "utf8")
+        self.partial = 0
+        self.proc = QProcess(self)
+        self.proc.finished.connect(self.done)
+        self.proc.errorOccurred.connect(self.error)
+        args = [] if getattr(sys, "frozen", False) else [str(Path(__file__).with_name("player.py"))]
+        self.proc.start(sys.executable, args+["--worker", str(self.folder)])
+        self.progress.emit("Pripravujem titulky…")
+        self.timer.start(300)
+
+    def state(self):
+        try:
+            return json.loads((self.folder/"progress.json").read_text("utf8"))
+        except (OSError, ValueError):
+            return "Pripravujem titulky…", 0, 0
+
+    def poll(self):
+        text, percent, count = self.state()
+        if 0 <= percent < 100:
+            self.progress.emit(f"{text}   ·   {percent} %")
+        if count > self.partial:
+            self.ready.emit(str(self.output), self.name)
+            self.partial = count
+
+    def error(self, code):
+        if code == QProcess.FailedToStart:
+            self.done()
+
+    def done(self, *_):
+        if not self.proc or self.sender() is not self.proc:
+            return
+        self.timer.stop()
+        text, percent, _ = self.state()
+        self.proc.deleteLater()
+        self.proc = None
+        (self.folder/"request.json").unlink(missing_ok=True)
+        if percent == 100:
+            self.ready.emit(str(self.output), self.name)
+            metadata = {"file":str(self.output.relative_to(self.cache)), "name":self.name}
+            try:
+                self.index.write_text(json.dumps(metadata), "utf8")
+            except OSError:
+                pass
+        elif percent != -1:
+            text = "Spracovanie sa prerušilo. Skontroluj súbory aplikácie."
+        self.finished.emit(text)
+
+    def cancel(self):
+        self.timer.stop()
+        if self.proc:
+            proc, self.proc = self.proc, None
+            proc.kill()
+            proc.waitForFinished(2000)
+            proc.deleteLater()
+            (self.folder/"request.json").unlink(missing_ok=True)
+            self.finished.emit("Spracovanie zrušené.")
