@@ -88,7 +88,7 @@ uv pip install -r requirements.txt
 .\.venv\Scripts\python.exe player.py
 ```
 
-The tests cover subtitle timing, cached track names, Windows-1250 decoding, and audio filters. The audio test requires the `ffmpeg` command on your `PATH`.
+The tests cover playback controls, language preferences, subtitle timing, cached track names, Windows-1250 decoding, and audio filters. The audio test requires the `ffmpeg` command on your `PATH`.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -v
