@@ -7,9 +7,9 @@ if (!(Test-Path $python)) {
 }
 & $python prepare.py
 if ($LASTEXITCODE) { throw 'Asset download failed' }
-& $python -c "from PySide6.QtWidgets import QApplication;from art import icon;a=QApplication([]);assert icon('brand',128).pixmap(128,128).save('app.ico')"
+& $python make_icon.py
 if ($LASTEXITCODE) { throw 'Icon failed' }
-& $python -m PyInstaller --noconfirm --windowed --onedir --name ThePlayer --contents-directory runtime --icon app.ico --collect-data faster_whisper --collect-binaries ctranslate2 --collect-binaries av --collect-binaries onnxruntime --copy-metadata tqdm --copy-metadata huggingface_hub --add-binary "libmpv-2.dll:." --exclude-module scipy --exclude-module py7zr --exclude-module imageio_ffmpeg player.py
+& $python -m PyInstaller --noconfirm --windowed --onedir --name ThePlayer --contents-directory runtime --icon app.ico --add-data "assets:assets" --collect-data faster_whisper --collect-binaries ctranslate2 --collect-binaries av --collect-binaries onnxruntime --copy-metadata tqdm --copy-metadata huggingface_hub --add-binary "libmpv-2.dll:." --exclude-module scipy --exclude-module py7zr --exclude-module imageio_ffmpeg player.py
 if ($LASTEXITCODE) { throw 'PyInstaller failed' }
 $runtime = ".\dist\ThePlayer\runtime"
 Copy-Item -Recurse -Force models "$runtime\models"

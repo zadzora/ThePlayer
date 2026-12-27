@@ -7,6 +7,7 @@ models/
 *.spec
 *.ico
 *.png
+!assets/aurora.png
 !docs/theplayer.png
 *.lnk
 .env

@@ -1,16 +1,16 @@
 # ThePlayer
 
-**ThePlayer** je prehrávač videa a hudby pre Windows x64 so slovenským rozhraním. Dokáže vytvoriť slovenské titulky priamo zo zvuku filmu, opraviť časovanie existujúcich titulkov a stíšiť hlasné scény pri večernom sledovaní.
+ThePlayer is a video and music player for Windows x64. It can turn speech into subtitles, translate them into English or 19 other languages, and sync an existing subtitle file to the dialogue. Night mode softens loud scenes and makes quiet voices easier to hear.
 
-Prepis aj preklad prebiehajú na tvojom počítači. Po úvodnom stiahnutí súčastí funguje prehrávač aj bez internetu a bez účtu.
+Transcription and translation run on your computer. Once setup is complete, you can watch and generate subtitles offline without an account.
 
-![Úvodná obrazovka ThePlayer s tlačidlom Otvoriť súbor a ovládaním prehrávania](docs/theplayer.png)
+![ThePlayer home screen with the Open file button and playback controls](docs/theplayer.png)
 
-## Spustenie
+## Getting started
 
-**Ak už máš zostavený prehrávač**, spusti `ThePlayer.exe`. Priečinok `runtime` nechaj vedľa neho. Obsahuje prehrávacie jadro, kodeky aj oba jazykové modely. Pri prenose na iný počítač skopíruj celý priečinok `ThePlayer`.
+**If you already have the portable app**, open `ThePlayer.exe`. Keep the `runtime` folder next to it. To use the player on another Windows x64 computer, copy the entire `ThePlayer` folder.
 
-**Ak začínaš z GitHubu**, potrebuješ Windows x64, Git a [uv](https://docs.astral.sh/uv/). V PowerShelli spusti tieto príkazy. Ak si si zdrojový kód stiahol ako ZIP, rozbaľ ho, otvor PowerShell v priečinku s `package.ps1` a použi iba posledný príkaz.
+**To build from source**, install [uv](https://docs.astral.sh/uv/) and Git, then run these commands in PowerShell. If you downloaded the source ZIP, extract it, open PowerShell in the folder containing `package.ps1`, and run just the last command.
 
 ```powershell
 git clone https://github.com/zadzora/ThePlayer.git
@@ -18,50 +18,68 @@ cd ThePlayer
 .\package.ps1
 ```
 
-Skript vytvorí prostredie s Pythonom 3.12, nainštaluje závislosti a spustí `prepare.py`, ktorý stiahne knižnicu libmpv a modely. Samotné modely zaberú približne 1 GB. Po dokončení spusti **`dist\ThePlayer\ThePlayer.exe`**.
+The script sets up Python 3.12, installs dependencies, downloads libmpv and the speech and translation models, and builds the app with PyInstaller. The models alone take about 1 GB of disk space. When the build finishes, open **`dist\ThePlayer\ThePlayer.exe`**.
 
-Voliteľne môžeš spustiť `.\register-player.ps1`. Pridá prehrávač medzi dostupné aplikácie pre aktuálneho používateľa Windowsu. Predvolenú aplikáciu si vyberieš v nastaveniach Windowsu.
+To add ThePlayer to the **Open with** menu for your Windows account, run `.\register-player.ps1` from the project folder. You can choose your default player in Windows Settings.
 
-## Film a zvuk
+## Playback
 
-Presuň súbor do okna alebo klikni na **Otvoriť súbor**. Hodiny hore otvoria posledné súbory a umožnia vymazať ich zoznam. V ponuke s posuvníkmi vpravo dole sa vyberá zvuková stopa a rýchlosť.
+Drop a video or audio file into the window or select **Open file**. Use the clock icon to reopen a recent file or clear the list. Open **Audio and playback** to switch audio tracks or change playback speed.
 
-**Mesiac** zapína nočný režim len pre prehrávané médium. Pravé kliknutie otvorí jeho nastavenia. Ako východisko skús predvolené hodnoty.
+Click the video once to hide the controls and again to bring them back. Double-click to pause or resume. Hover over the timeline to see the time, then click or drag to seek. Press **F** to toggle full screen.
 
-- **Strop špičiek −12 dBFS** obmedzí digitálne špičky pred ovládaním hlasitosti. Ak sú hlasné scény stále príliš výrazné, posuň strop doľava, napríklad na −16 dBFS.
-- **Vyrovnanie hlasitosti 75 %** zmenší rozdiel medzi šepotom a výbuchom. Ak počuješ neprirodzené kolísanie hlasitosti, hodnotu zníž.
-- **Zvýraznenie reči 55 %** posilní odhadovaný hlas v strede stereofónneho zvuku a oblasť dôležitú pre zrozumiteľnosť. Ak sa zosilňuje aj hudba, hodnotu zníž.
+### Night mode
 
-Nočný režim prevádza zvuk na stereo. Nedokáže dokonale oddeliť hlas od súbežných efektov. Hlasitosť v miestnosti závisí aj od zosilňovača, reproduktorov a nastavenia Windowsu.
+Select the moon icon or press **N**. Right-click the moon to adjust the sound. These settings affect only the media playing in ThePlayer.
 
-## Titulky
+| Setting | Default | When to adjust it |
+| --- | --- | --- |
+| Peak limit | −12 dBFS | Try −16 dBFS if sudden sounds are still too loud. |
+| Volume leveling | 75% | Reduce it if the volume rises and falls unnaturally. |
+| Dialogue boost | 55% | Reduce it if music gets louder along with voices. |
 
-Presuň **SRT, ASS, SSA alebo VTT** do prehrávača spolu s filmom alebo počas prehrávania. Prehrávač vyhľadá aj titulky s rovnakým názvom vedľa filmu, napríklad `Film.srt` či `Film.sk.srt`.
+Night mode mixes audio down to stereo. It can emphasize voices but cannot fully separate them from music or effects. The peak limit applies before the volume control. Your Windows volume, speakers, and amplifier also affect how loud the sound is in the room.
 
-Pôvodné titulky sa zobrazia hneď. Na pozadí sa porovnajú s rečou v zvolenej zvukovej stope. Automatická oprava zvláda časový posun do piatich minút a bežné rozdiely snímkovej frekvencie. Pri slabej zhode ostáva pôvodné časovanie. Odlišný strih filmu, málo dialógov alebo iný dabing môžu výsledok zhoršiť. Cez **CC** môžeš prepnúť späť na originál, vypnúť titulky, upraviť veľkosť a posun alebo zopakovať synchronizáciu.
+## Subtitles
 
-**Hviezdičky** otvoria AI titulky. Vyber jazyk zvuku alebo automatické rozpoznanie, zvoľ jazyk titulkov a klikni na **Vytvoriť titulky**. Predvolená je slovenčina. Voľba **Pôvodný jazyk** vytvorí iba prepis. Pri dlhších videách sa výsledky dopĺňajú priebežne. Prepnutie filmu alebo zvukovej stopy ukončí aktuálnu úlohu.
+### Sync an existing file
 
-AI môže nepresne preložiť vetu alebo meno. Na kompatibilnej grafike NVIDIA sa použije GPU, inak CPU. Posledné úspešné výsledky sú v lokálnej pamäti `%LOCALAPPDATA%\ThePlayer\Captions`. Pri ďalšom otvorení toho istého súboru s rovnakou zvukovou stopou sa obnovia. Externý súbor má pri načítaní prednosť. Na uchovanie vlastnej kópie zvoľ vytvorenú stopu v **CC** a klikni na **Uložiť vytvorené titulky**. Vymazanie histórie nevymaže uložené titulky.
+Drop an **SRT, ASS, SSA, or VTT** file into the player with your video or during playback. ThePlayer also looks for matching files beside the video, such as `Movie.srt` or `Movie.en.srt`.
 
-## Ovládanie
+The original subtitles appear immediately. In the background, ThePlayer compares their timing with speech in the selected audio track. It can correct offsets of up to five minutes and common frame rate differences. If the match is weak, it keeps the original timing. Different cuts, dubbed audio, and sparse dialogue can reduce accuracy.
 
-| Kláves | Funkcia |
-|---|---|
-| Ctrl + O | Otvoriť súbor |
-| Medzerník | Prehrať alebo pozastaviť |
-| ← / → | Posun o 10 sekúnd |
-| ↑ / ↓ alebo koliesko | Hlasitosť |
-| M | Stlmenie |
-| F / Esc | Celá obrazovka / návrat |
-| N | Nočný režim |
-| C | Ponuka titulkov |
-| Ctrl + T | Pridať a synchronizovať titulky |
-| [ / ] | Posun titulkov o 0,1 sekundy skôr / neskôr |
+Open **CC** to switch tracks, turn subtitles off, adjust size or delay, or sync again.
 
-## Vývoj a testy
+### Generate and translate subtitles
 
-Ak chceš spustiť prehrávač priamo zo zdrojového kódu, v koreňovom priečinku projektu priprav prostredie a stiahni potrebné súčasti. Ak si už spustil `package.ps1`, stačí posledný príkaz.
+1. Open a file and select the sparkles icon for **AI subtitles**.
+2. Choose the audio language or leave **Detect automatically** selected.
+3. Choose a subtitle language. English is the default. Select **Original language** for a transcript without translation.
+4. Select **Generate subtitles**. For longer videos, subtitles appear as each segment finishes.
+5. To keep a separate copy, select the generated track in **CC** and choose **Save generated subtitles**.
+
+Switching files or audio tracks cancels the current job. ThePlayer uses a compatible NVIDIA GPU when available and otherwise runs on the CPU. Review generated text for errors, especially names and translations.
+
+ThePlayer caches results in `%LOCALAPPDATA%\ThePlayer\Captions` and restores them when you reopen the same file with the same audio track. External subtitle files take priority. Clearing recent files leaves cached subtitles in place.
+
+## Keyboard shortcuts
+
+| Key | Action |
+| --- | --- |
+| Ctrl + O | Open a file |
+| Space | Play or pause |
+| ← / → | Seek backward or forward 10 seconds |
+| ↑ / ↓ or mouse wheel | Adjust volume |
+| M | Mute or unmute |
+| F / Esc | Toggle full screen or exit full screen |
+| N | Toggle Night mode |
+| C | Open subtitle settings |
+| Ctrl + T | Add and sync subtitles |
+| [ / ] | Show subtitles 0.1 seconds earlier or later |
+
+## Development and tests
+
+To run from source without creating an executable, use the commands below. If you already ran `package.ps1`, only the final command is necessary.
 
 ```powershell
 uv venv --python 3.12 .venv
@@ -70,12 +88,15 @@ uv pip install -r requirements.txt
 .\.venv\Scripts\python.exe player.py
 ```
 
-Testy overujú časovanie titulkov, načítanie textu v kódovaní Windows-1250 a zvukové filtre. Na zvukový test potrebuješ aj príkaz `ffmpeg` dostupný v `PATH`.
+The tests cover subtitle timing, cached track names, Windows-1250 decoding, and audio filters. The audio test requires the `ffmpeg` command on your `PATH`.
 
 ```powershell
 .\.venv\Scripts\python.exe -m unittest -v
 ```
 
-## Použité súčasti
+## Components
 
-Prehrávanie zabezpečuje [mpv](https://mpv.io/) s filtrami [FFmpeg](https://ffmpeg.org/ffmpeg-filters.html). Rozhranie používa [PySide6](https://doc.qt.io/qtforpython-6/). Rozpoznanie reči zabezpečuje [faster-whisper](https://github.com/SYSTRAN/faster-whisper) s [Whisper Small](https://huggingface.co/Systran/faster-whisper-small) a Silero VAD. Lokálny preklad používa [M2M-100 418M](https://huggingface.co/mydubber-org/m2m100-418M-ct2-int8) cez CTranslate2.
+- [mpv](https://mpv.io/) handles playback and [FFmpeg](https://ffmpeg.org/ffmpeg-filters.html) provides audio filters.
+- [PySide6](https://doc.qt.io/qtforpython-6/) provides the desktop interface.
+- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) uses [Whisper Small](https://huggingface.co/Systran/faster-whisper-small) for transcription and Silero VAD for speech detection.
+- [M2M-100 418M](https://huggingface.co/mydubber-org/m2m100-418M-ct2-int8) runs through CTranslate2 for offline translation.

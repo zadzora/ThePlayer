@@ -21,10 +21,10 @@ def audio_blocks(path, track, seconds):
     import av
     with av.open(path, options={"protocol_whitelist": "file"}) as container:
         if not container.streams.audio:
-            raise ValueError("Súbor nemá zvukovú stopu.")
+            raise ValueError("This file has no audio track.")
         stream = next((s for s in container.streams.audio if s.index == track), None)
         if stream is None:
-            raise ValueError("Nenašla sa zvolená zvuková stopa.")
+            raise ValueError("The selected audio track is unavailable.")
         origin = (container.start_time or 0) / av.time_base
         resampler = av.AudioResampler(format="flt", layout="mono", rate=RATE)
         pos = 0
@@ -46,7 +46,7 @@ def audio_blocks(path, track, seconds):
             if abs(offset) < RATE * 0.03:
                 offset = 0
             if offset > RATE * 3600:
-                raise ValueError("Zvuková stopa má poškodené časovanie.")
+                raise ValueError("The audio track has invalid timestamps.")
             samples = samples[max(0, -offset):]
             pad = max(0, offset)
             while pad or len(samples):
@@ -77,7 +77,7 @@ def load_subs(path):
     ext = Path(path).suffix.lower()[1:]
     subs = pysubs2.SSAFile.from_string(text, format_="vtt" if ext == "vtt" else ext)
     if not subs:
-        raise ValueError("Súbor neobsahuje čitateľné titulky.")
+        raise ValueError("This file contains no readable subtitles.")
     return subs
 
 
@@ -85,7 +85,7 @@ def estimate(voice, spans):
     """Cross-correlate the speech pattern with each likely frame-rate conversion."""
     voice = np.asarray(voice, dtype=float)
     n = len(voice)
-    uncertain = "Nenašla sa spoľahlivá zhoda. Zostalo pôvodné časovanie."
+    uncertain = "No reliable match found. The original timing is unchanged."
     if n < 60 or len(spans) < 2 or (voice > 0.45).sum() < 24:
         raise ValueError(uncertain)
     spans = np.array(spans, dtype=float) / (1000 * STEP)
@@ -135,17 +135,17 @@ def sync(job, report):
     parts = []
     for i, block in enumerate(audio_blocks(job["media"], job["track"], 32)):
         parts.append(model(np.pad(block, (0, -len(block) % 512))).reshape(-1))
-        report("Hľadám reč", min(94, int(94 * (i+1)*32 / max(1, job["duration"]))))
+        report("Detecting speech", min(94, int(94 * (i+1)*32 / max(1, job["duration"]))))
     if not parts:
-        raise ValueError("Nenašiel sa zvuk.")
-    report("Porovnávam časovanie", 96)
+        raise ValueError("No audio found.")
+    report("Matching subtitles to speech", 96)
     offset, factor = estimate(np.concatenate(parts), spans)
     for e in subs:
         e.start = max(0, round(e.start * factor + offset*1000))
         e.end = max(0, round(e.end * factor + offset*1000))
     subs.events = [e for e in subs if e.end > e.start]
     subs.save(job["out"], encoding="utf-8")
-    return f"Titulky zosynchronizované  ·  {offset:+.2f} s" + (f"  ·  ×{factor:.4f}" if factor != 1 else "")
+    return f"Subtitles synced  ·  {offset:+.2f} s" + (f"  ·  ×{factor:.4f}" if factor != 1 else "")
 
 
 class Translator:
@@ -160,7 +160,7 @@ class Translator:
     def convert(self, lines, src, dest):
         src = {"jw": "jv"}.get(src, src)
         if f"__{src}__" not in self.codes or f"__{dest}__" not in self.codes:
-            raise ValueError(f"Preklad {src} → {dest} nie je dostupný. Vyber pôvodný jazyk.")
+            raise ValueError(f"Translation from {src} to {dest} is unavailable. Select Original language.")
         inputs = [[f"__{src}__", *self.tokenizer.encode(line, out_type=str), "</s>"] for line in lines]
         results = self.engine.translate_batch(inputs, target_prefix=[[f"__{dest}__"]] * len(inputs),
                                               beam_size=4, max_batch_size=16, max_decoding_length=180,
@@ -185,7 +185,7 @@ def phrases(segment):
 def generate(job, report, device):
     from faster_whisper import WhisperModel
     label = "GPU" if device == "cuda" else "CPU"
-    report(f"Načítavam Whisper · {label}", 0)
+    report(f"Loading Whisper · {label}", 0)
     model = WhisperModel(str(MODELS / "whisper"), device=device, local_files_only=True,
                          compute_type="float16" if device == "cuda" else "int8", cpu_threads=6)
     translator = None
@@ -202,14 +202,14 @@ def generate(job, report, device):
         lines = []
         for seg in segments:
             lines.extend((a, b, text) for a, b, text in phrases(seg) if text)
-            report(f"Prepisujem · {info.language.upper()} · {label}", min(98, int(100*(base+seg.end)/duration)))
+            report(f"Transcribing · {info.language.upper()} · {label}", min(98, int(100*(base+seg.end)/duration)))
         if not lines:
             continue
         if info.language_probability > 0.65:
             source = info.language
         texts = [line[2] for line in lines]
         if target and target != info.language:
-            report(f"Prekladám · {target.upper()}", min(99, int(100*(base+lines[-1][1])/duration)))
+            report(f"Translating · {target.upper()}", min(99, int(100*(base+lines[-1][1])/duration)))
             translator = translator or Translator(device)
             texts = translator.convert(texts, info.language, target)
         for (start, end, _), text in zip(lines, texts):
@@ -222,10 +222,10 @@ def generate(job, report, device):
             e.plaintext = textwrap.fill(text, width=43, break_long_words=False)
             subs.append(e)
         subs.save(job["out"], encoding="utf-8")
-        report("Pripravujem ďalšiu časť", min(99, int(100*(base+step)/duration)), len(subs))
+        report("Preparing the next segment", min(99, int(100*(base+step)/duration)), len(subs))
     if not subs:
-        raise ValueError("V tejto stope sa nepodarilo rozpoznať reč.")
-    return "AI titulky sú hotové. Uložiť ich môžeš cez ponuku CC."
+        raise ValueError("No speech detected in this track.")
+    return "AI subtitles are ready. Open CC to save them."
 
 
 def main(folder):
@@ -237,7 +237,7 @@ def main(folder):
         status.write_text(json.dumps([title, percent, count]), encoding="utf8")
 
     try:
-        report("Pripravujem zvuk", 0)
+        report("Preparing audio", 0)
         if job["source"]:
             result = sync(job, report)
         else:
@@ -254,6 +254,6 @@ def main(folder):
         report(result, 100)
     except Exception as error:
         (folder / "error.log").write_text(traceback.format_exc(), "utf8")
-        report(str(error) if isinstance(error, ValueError) else "Spracovanie zlyhalo. Skús inú zvukovú stopu.", -1)
+        report(str(error) if isinstance(error, ValueError) else "Processing failed. Try another audio track.", -1)
         return 1
     return 0

@@ -1,4 +1,5 @@
 """Run in the development environment with python -m unittest -v."""
+import json
 from pathlib import Path
 import tempfile
 import subprocess
@@ -6,6 +7,7 @@ import unittest
 
 import numpy as np
 from captions import estimate, STEP, load_subs
+from jobs import Jobs
 from sound import filters
 
 
@@ -29,8 +31,30 @@ class TimingTests(unittest.TestCase):
     def test_cp1250(self):
         with tempfile.TemporaryDirectory() as d:
             file = Path(d)/"test.srt"
-            file.write_text("1\n00:00:02,000 --> 00:00:04,000\nĽúbim ťa.\n",encoding="cp1250")
-            self.assertEqual(load_subs(file)[0].plaintext, "Ľúbim ťa.")
+            file.write_text("1\n00:00:02,000 --> 00:00:04,000\nHello, Ľuboš!\n",encoding="cp1250")
+            self.assertEqual(load_subs(file)[0].plaintext, "Hello, Ľuboš!")
+
+
+class CaptionCacheTests(unittest.TestCase):
+    def test_restored_track_names(self):
+        with tempfile.TemporaryDirectory() as folder:
+            jobs = Jobs(None)
+            jobs.cache = Path(folder).resolve()
+            media = jobs.cache / "movie.mp4"
+            subtitles = jobs.cache / "captions.srt"
+            media.touch()
+            subtitles.touch()
+            names = []
+            jobs.ready.connect(lambda path, name: names.append(name))
+            for source, stored, expected in [
+                (subtitles, "Synchronizované", "Synced"),
+                ("", "AI · Originál", "AI · Original"),
+                ("", "AI · SK", "AI · SK"),
+            ]:
+                data = {"file": subtitles.name, "name": stored}
+                jobs.key(media, 1, source).write_text(json.dumps(data), "utf8")
+                self.assertTrue(jobs.restore(media, 1, source))
+                self.assertEqual(names[-1], expected)
 
 
 class SoundTests(unittest.TestCase):

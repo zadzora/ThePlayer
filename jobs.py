@@ -34,7 +34,13 @@ class Jobs(QObject):
             output = (self.cache / data["file"]).resolve()
             if self.cache not in output.parents or not output.is_file():
                 return False
-            self.ready.emit(str(output),data["name"])
+            # Older cache entries stored localized display names.
+            name = data["name"]
+            if source:
+                name = "Synced"
+            elif name == "AI · Originál":
+                name = "AI · Original"
+            self.ready.emit(str(output), name)
             return True
         except (OSError, ValueError, KeyError, TypeError):
             return False
@@ -45,7 +51,7 @@ class Jobs(QObject):
         self.cache.mkdir(parents=True, exist_ok=True)
         self.folder = Path(tempfile.mkdtemp(dir=self.cache))
         self.output = self.folder / ("sync.ass" if source.lower().endswith((".ass", ".ssa")) else "subtitles.srt")
-        self.name = "Synchronizované" if source else "AI · " + (target.upper() or "Originál")
+        self.name = "Synced" if source else "AI · " + (target.upper() or "Original")
         job = dict(media=media, track=track, duration=duration, source=source,
                    target=target, language=language, out=str(self.output))
         (self.folder/"request.json").write_text(json.dumps(job), "utf8")
@@ -55,19 +61,19 @@ class Jobs(QObject):
         self.proc.errorOccurred.connect(self.error)
         args = [] if getattr(sys, "frozen", False) else [str(Path(__file__).with_name("player.py"))]
         self.proc.start(sys.executable, args+["--worker", str(self.folder)])
-        self.progress.emit("Pripravujem titulky…")
+        self.progress.emit("Preparing subtitles…")
         self.timer.start(300)
 
     def state(self):
         try:
             return json.loads((self.folder/"progress.json").read_text("utf8"))
         except (OSError, ValueError):
-            return "Pripravujem titulky…", 0, 0
+            return "Preparing subtitles…", 0, 0
 
     def poll(self):
         text, percent, count = self.state()
         if 0 <= percent < 100:
-            self.progress.emit(f"{text}   ·   {percent} %")
+            self.progress.emit(f"{text}   ·   {percent}%")
         if count > self.partial:
             self.ready.emit(str(self.output), self.name)
             self.partial = count
@@ -92,7 +98,7 @@ class Jobs(QObject):
             except OSError:
                 pass
         elif percent != -1:
-            text = "Spracovanie sa prerušilo. Skontroluj súbory aplikácie."
+            text = "Processing stopped. Check the application files."
         self.finished.emit(text)
 
     def cancel(self):
@@ -103,4 +109,4 @@ class Jobs(QObject):
             proc.waitForFinished(2000)
             proc.deleteLater()
             (self.folder/"request.json").unlink(missing_ok=True)
-            self.finished.emit("Spracovanie zrušené.")
+            self.finished.emit("Processing canceled.")

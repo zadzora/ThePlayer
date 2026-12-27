@@ -20,7 +20,7 @@ Set-PlayerRegistrationValue $app 'FriendlyAppName' 'ThePlayer'
 Set-PlayerRegistrationValue "$app\DefaultIcon" '' $icon
 Set-PlayerRegistrationValue "$app\shell\open\command" '' $command
 Set-PlayerRegistrationValue $cap 'ApplicationName' 'ThePlayer'
-Set-PlayerRegistrationValue $cap 'ApplicationDescription' 'ThePlayer - video a audio s AI titulkami'
+Set-PlayerRegistrationValue $cap 'ApplicationDescription' 'ThePlayer - video and audio player with AI subtitles'
 Set-PlayerRegistrationValue $cap 'ApplicationIcon' $icon
 foreach ($ext in $extensions) {
     $id = "ThePlayer$ext"

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
+  <title>ThePlayer</title>
+  <defs>
+    <linearGradient id="spine" gradientUnits="userSpaceOnUse" x1="25" y1="8" x2="30" y2="107">
+      <stop stop-color="#4781ff"/>
+      <stop offset=".43" stop-color="#6c69fc"/>
+      <stop offset="1" stop-color="#392da3"/>
+    </linearGradient>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="28" y1="3" x2="94" y2="76">
+      <stop stop-color="#a1ffe1"/>
+      <stop offset=".42" stop-color="#44f2cb"/>
+      <stop offset=".76" stop-color="#12cede"/>
+      <stop offset="1" stop-color="#0581c3"/>
+    </linearGradient>
+    <linearGradient id="wave" gradientUnits="userSpaceOnUse" x1="13" y1="113" x2="100" y2="58">
+      <stop stop-color="#7773ff"/>
+      <stop offset=".34" stop-color="#487fff"/>
+      <stop offset=".75" stop-color="#26cdfa"/>
+      <stop offset="1" stop-color="#7dfff1"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#spine)" d="M10 102V26C10 13 19 5 31 5L47 33C39 38 37 46 37 56V83C37 97 25 105 18 115Q10 111 10 102Z"/>
+  <path fill="url(#sky)" d="M10 30C10 9 25 0 43 10L108 47C122 55 124 69 112 78L83 65L43 42C26 32 10 46 10 66Z"/>
+  <path fill="url(#wave)" d="M10 96C10 85 19 76 32 76C48 76 55 85 75 73C92 63 110 52 118 63C122 71 116 78 106 84L43 119C26 129 10 121 10 102Z"/>
+</svg>
