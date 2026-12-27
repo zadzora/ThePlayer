@@ -13,24 +13,20 @@ if __name__ == "__main__" and len(sys.argv) == 3 and sys.argv[1] == "--worker":
 import shutil
 import time
 import mpv
-from PySide6.QtCore import Qt, QTimer, QSettings, QEvent, Signal, QPoint, QLocale, QRectF, QSize
+from PySide6.QtCore import Qt, QTimer, QSettings, QEvent, Signal, QPoint, QLocale, QRectF
 from PySide6.QtGui import QCursor, QShortcut, QKeySequence, QPainter, QColor, QLinearGradient
 from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QStackedWidget,
                                QMenu, QFileDialog, QDoubleSpinBox, QSizePolicy)
 
-from art import icon, MINT, WHITE, FADED, scenery
-from controls import STYLE, Panel, Landscape, GlassDock, Slider, button, row, label, stamp
-from sound import filters
+from art import icon, ACCENT, WHITE, INK
+from controls import (STYLE, Panel, Home, Glass, Backdrop, VideoOverlay, shadow,
+                      Slider, button, action_button, row, label, stamp)
+from sound import NIGHT_DEFAULTS, filters
 from jobs import Jobs
+from subtitle_sources import LANGUAGES, SUBS, sidecars, text_sources
 
-SUBS = (".srt", ".ass", ".ssa", ".vtt")
 FORMATS = ("*.mp4 *.mkv *.m4v *.mov *.avi *.wmv *.webm *.flv *.mpg *.mpeg *.ts *.m2ts *.mts "
            "*.vob *.ogv *.3gp *.asf *.mxf *.mp3 *.m4a *.aac *.flac *.wav *.ogg *.opus *.wma *.aiff *.ac3 *.ape")
-LANGUAGES = [("Chinese","zh"), ("Croatian","hr"), ("Czech","cs"), ("Dutch","nl"),
-             ("English","en"), ("French","fr"), ("German","de"), ("Hungarian","hu"),
-             ("Italian","it"), ("Japanese","ja"), ("Korean","ko"), ("Polish","pl"),
-             ("Portuguese","pt"), ("Romanian","ro"), ("Russian","ru"), ("Slovak","sk"),
-             ("Spanish","es"), ("Swedish","sv"), ("Turkish","tr"), ("Ukrainian","uk")]
 
 
 class Player(QWidget):
@@ -55,9 +51,9 @@ class Player(QWidget):
         self.generated = {}
         self.source = ""
         self.play_icon = ""
+        self.subtitle_position = 100
         self.night = self.settings.value("night",False,type=bool)
-        self.sound = {k:self.settings.value(k,v,type=int) for k,v in
-                      (("ceiling",-12),("strength",75),("speech",55))}
+        self.sound = {k:self.settings.value(k,v,type=int) for k,v in NIGHT_DEFAULTS.items()}
         self.recent = self.settings.value("recent",[],type=list)
         self.jobs = Jobs(self)
         self.jobs.progress.connect(self.progress)
@@ -68,11 +64,12 @@ class Player(QWidget):
         self.apply_timer.timeout.connect(self.apply_sound)
         self.click_timer = QTimer(self, singleShot=True)
         self.click_timer.timeout.connect(self.toggle_controls)
+        self.window_timer = QTimer(self, singleShot=True)
+        self.window_timer.timeout.connect(self.finish_window_change)
         self.manual_hide = False
         self.task_active = False
         self.last_preview = 0
-        self.scene = scenery()
-        self.frost = self.scene.scaledToWidth(40,Qt.SmoothTransformation)
+        self.backdrop = Backdrop()
         self.build()
         self.hide_message.timeout.connect(self.clear_task)
         self.engine = mpv.MPV(wid=str(int(self.screen_area.winId())), config=False,
@@ -105,34 +102,41 @@ class Player(QWidget):
         main = QVBoxLayout(self)
         main.setContentsMargins(0,0,0,0)
         main.setSpacing(0)
+        self.overlay = VideoOverlay(self)
         self.top = QWidget()
-        self.top.setFixedHeight(60)
-        top = row(self.top, 6, (22,0,12,0))
-        logo = label("")
-        logo.setPixmap(icon("brand").pixmap(QSize(30,30),self.devicePixelRatioF()))
-        top.addWidget(logo)
-        top.addWidget(label("ThePlayer","title"))
-        top.addSpacing(15)
+        self.top.setObjectName("header")
+        self.top.setAttribute(Qt.WA_StyledBackground)
+        self.top.setFixedHeight(68)
+        top = row(self.top, 0, (20,0,0,0))
+        files = Glass(self.backdrop)
+        actions = row(files, 2, (7,3,7,3))
+        self.history = button("recent",self.recent_menu,"Recent files",19,38,34)
+        actions.addWidget(self.history)
+        actions.addWidget(button("folder", self.open_dialog, "Open file  ·  Ctrl + O",20,38,34))
+        top.addWidget(files, 0, Qt.AlignVCenter)
+        top.addSpacing(26)
         self.filename = label("","filename")
         self.filename.setAlignment(Qt.AlignCenter)
         self.filename.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        shadow(self.filename, 6, 1, 200)
         top.addWidget(self.filename,1)
-        self.history = button("recent",self.recent_menu,"Recent files",19)
-        top.addWidget(self.history)
-        top.addWidget(button("folder", self.open_dialog, "Open file  ·  Ctrl + O",20))
-        top.addSpacing(13)
-        top.addWidget(button("min", self.showMinimized,"Minimize",17,35))
-        self.maximize = button("max",self.maximize_window,"Maximize or restore",17,35)
-        top.addWidget(self.maximize)
-        top.addWidget(button("close",self.close,"Close",19,35,34,style="quit"))
+        # Windows caption glyphs, in the standard order and hit areas.
+        minimize = button(None,self.showMinimized,"Minimize",width=46,height=32,
+                          text="\ue921",style="caption")
+        self.maximize = button(None,self.maximize_window,"Maximize",width=46,height=32,
+                               text="\ue922",style="caption")
+        close = button(None,self.close,"Close",width=46,height=32,text="\ue8bb",style="quit")
+        for control in (minimize, self.maximize, close):
+            control.setCursor(Qt.ArrowCursor)
+            top.addWidget(control,0,Qt.AlignTop)
         main.addWidget(self.top)
 
         self.stage = QStackedWidget()
-        self.stage.currentChanged.connect(lambda _: self.update())
-        self.land = Landscape(self.open_dialog)
-        self.stage.addWidget(self.land)
+        self.home = Home(self.open_dialog)
+        self.stage.addWidget(self.home)
         self.screen_area = QWidget()
         self.screen_area.setObjectName("screen")
+        self.screen_area.setAttribute(Qt.WA_DontCreateNativeAncestors)
         self.screen_area.setAttribute(Qt.WA_NativeWindow)
         self.screen_area.setAttribute(Qt.WA_StyledBackground)
         self.stage.addWidget(self.screen_area)
@@ -140,17 +144,20 @@ class Player(QWidget):
         self.task = QWidget()
         self.task.setAttribute(Qt.WA_StyledBackground)
         self.task.setObjectName("task")
-        task = row(self.task, 10, (22,4,16,4))
-        self.status = label("","value")
+        self.task.setMaximumWidth(560)
+        task = row(self.task, 8, (18,5,7,5))
+        self.status = label("","notice")
         self.status.setWordWrap(True)
         task.addWidget(self.status,1)
         task.addWidget(button("close",self.dismiss,"Cancel or dismiss",17,29,29))
-        main.addWidget(self.task)
+        main.addWidget(self.task, 0, Qt.AlignHCenter)
         self.task.hide()
 
-        self.bottom = GlassDock()
-        box = QVBoxLayout(self.bottom)
-        box.setContentsMargins(39,12,39,26)
+        self.bottom = QWidget()
+        dock = Glass(self.backdrop, dock=True)
+        row(self.bottom, margins=(20,6,20,18)).addWidget(dock)
+        box = QVBoxLayout(dock)
+        box.setContentsMargins(24,8,24,14)
         box.setSpacing(0)
         seek = row(gap=9)
         self.elapsed = label("00:00","clock")
@@ -176,7 +183,8 @@ class Player(QWidget):
         strip.addLayout(left,1)
         center = row(gap=19)
         center.addWidget(button("back",lambda:self.jump(-10),"Back 10 seconds  ·  ←",27,42,42))
-        self.play = button("play",self.toggle,"Play or pause  ·  Space",21,52,52,"#092329",style="play")
+        self.play = button("play",self.toggle,"Play or pause  ·  Space",23,54,54,INK,style="play")
+        shadow(self.play, 16, 3, 110)
         center.addWidget(self.play)
         center.addWidget(button("next",lambda:self.jump(10),"Forward 10 seconds  ·  →",27,42,42))
         strip.addLayout(center)
@@ -185,8 +193,6 @@ class Player(QWidget):
         self.cc = button("cc",self.captions_panel,"Subtitles  ·  C",23)
         self.ai = button("ai",self.ai_panel,"Generate AI subtitles",22)
         self.moon = button("moon",self.toggle_night,"Night mode  ·  N   |   Right-click for settings",22)
-        self.moon.setContextMenuPolicy(Qt.CustomContextMenu)
-        self.moon.customContextMenuRequested.connect(lambda _:self.audio_panel())
         self.tune = button("tune",self.audio_panel,"Audio and playback",21)
         self.full_btn = button("full",self.fullscreen,"Full screen  ·  F")
         for w in (self.cc,self.ai,self.moon,self.tune,self.full_btn):
@@ -194,25 +200,60 @@ class Player(QWidget):
         strip.addLayout(right,1)
         box.addLayout(strip)
         main.addWidget(self.bottom)
+        self.stage.currentChanged.connect(self.place_controls)
+
+    def place_controls(self):
+        # Only the video page has a native mpv surface. Move the same controls
+        # above it, keeping the home and audio pages in their regular layout.
+        video = self.stage.currentWidget() == self.screen_area
+        layout = self.overlay.layout() if video else self.layout()
+        if not video:
+            self.overlay.hide()
+        layout.insertWidget(0, self.top)
+        if video:
+            # Above the overlay's stretch, away from subtitles and the dock.
+            layout.insertWidget(1, self.task, 0, Qt.AlignHCenter)
+        else:
+            layout.addWidget(self.task, 0, Qt.AlignHCenter)
+        layout.addWidget(self.bottom)
+        self.reveal()
+        self.sync_overlay()
+        self.update()
+
+    def sync_overlay(self):
+        visible = (self.isVisible() and not self.isMinimized() and
+                   self.stage.currentWidget() == self.screen_area)
+        if visible:
+            self.overlay.setGeometry(self.rect().translated(self.mapToGlobal(QPoint())))
+        self.overlay.setVisible(visible)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.sync_overlay()
+
+    def hideEvent(self, event):
+        self.overlay.hide()
+        super().hideEvent(event)
+
+    def moveEvent(self, event):
+        super().moveEvent(event)
+        self.sync_overlay()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.sync_overlay()
 
     def paintEvent(self, e):
         p = QPainter(self)
-        p.setRenderHint(QPainter.SmoothPixmapTransform)
         area = QRectF(self.rect())
-        if self.stage.currentWidget() == self.land and not self.scene.isNull():
-            # Fade the lake into the dock, leaving the moon and cabin inside the frame.
-            area.setHeight(max(area.height()-70, min(area.height(),area.width()*.55)))
-            scale = max(area.width()/self.scene.width(),area.height()/self.scene.height())
-            w,h = area.width()/scale,area.height()/scale
-            crop = QRectF((self.scene.width()-w)*.56,(self.scene.height()-h)*.36,w,h)
-            p.drawPixmap(area,self.scene,crop)
-            fade = QLinearGradient(0,0,0,area.height())
-            for t, alpha in [(0,205),(.16,0),(.7,0),(.91,70),(1,255)]:
-                fade.setColorAt(t,QColor(7,14,28,alpha))
-            p.fillRect(area,fade)
+        if self.stage.currentWidget() == self.screen_area:
+            p.fillRect(area,Qt.black)
         else:
-            p.drawPixmap(self.rect(), self.frost)
-            p.fillRect(area,QColor(4,11,23,210))
+            self.backdrop.draw(p, area, area)
+            shade = QLinearGradient(area.topLeft(),area.bottomLeft())
+            for stop, alpha in [(0,66),(.45,26),(.72,40),(1,114)]:
+                shade.setColorAt(stop,QColor(5,6,35,alpha))
+            p.fillRect(area,shade)
         p.end()
 
     def bind(self):
@@ -222,13 +263,35 @@ class Player(QWidget):
                    "Ctrl+O":self.open_dialog,"Ctrl+T":self.add_dialog,"C":self.captions_panel,
                    "Esc":self.escape,"[":lambda:self.delay(-.1),"]":lambda:self.delay(.1)}
         for key, action in actions.items():
-            QShortcut(QKeySequence(key),self,activated=action)
+            shortcut = QShortcut(QKeySequence(key),self,activated=action)
+            if key in ("Esc", "F"):
+                shortcut.setAutoRepeat(False)
 
     def eventFilter(self, obj, e):
         kind = e.type()
-        if kind == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and isinstance(obj,QWidget) and obj.window() == self:
+        if kind in (QEvent.MouseButtonPress, QEvent.MouseButtonDblClick):
+            # Qt sends outside presses to the popup first. Route a toolbar
+            # press exactly once, even on platforms that replay it on close.
+            if (isinstance(obj, (Panel, QMenu)) and obj.parentWidget() is self
+                    and obj is QApplication.activePopupWidget()
+                    and not obj.geometry().contains(e.globalPosition().toPoint())):
+                window = self.bottom.window()
+                target = window.childAt(window.mapFromGlobal(e.globalPosition().toPoint()))
+                if e.button() == Qt.LeftButton and target in (self.cc, self.ai, self.tune, self.history):
+                    obj.setAttribute(Qt.WA_NoMouseReplay)
+                    target.click()
+                    return True
+                if e.button() == Qt.RightButton and target is self.moon:
+                    obj.setAttribute(Qt.WA_NoMouseReplay)
+                    self.audio_panel()
+                    return True
+            if obj is self.moon and e.button() == Qt.RightButton:
+                self.audio_panel()
+                return True
+        if (kind == QEvent.MouseButtonPress and e.button() == Qt.LeftButton and
+                isinstance(obj,QWidget) and obj.window() in (self,self.overlay)):
             pt = self.mapFromGlobal(e.globalPosition().toPoint())
-            if not self.isMaximized() and not self.isFullScreen():
+            if not self.isMaximized() and not self.isFullScreen() and not hasattr(obj,"clicked"):
                 edge = Qt.Edge(0)
                 if pt.x() < 5: edge |= Qt.LeftEdge
                 if pt.y() < 5: edge |= Qt.TopEdge
@@ -239,13 +302,12 @@ class Player(QWidget):
             if obj == self.top or (self.top.isAncestorOf(obj) and not hasattr(obj,"clicked")):
                 self.windowHandle().startSystemMove()
                 return True
-            if obj in (self.screen_area,self.land) and self.ready:
+            if obj in (self.screen_area,self.home,self.overlay) and self.ready:
                 self.click_timer.start(QApplication.doubleClickInterval())
                 return True
         if kind == QEvent.MouseButtonDblClick and e.button() == Qt.LeftButton:
-            if obj in (self.screen_area,self.land) and self.ready:
-                self.click_timer.stop()
-                self.toggle()
+            if obj in (self.screen_area,self.home,self.overlay) and self.ready:
+                self.fullscreen()
                 return True
             if obj in (self.top,self.filename):
                 self.maximize_window()
@@ -262,23 +324,48 @@ class Player(QWidget):
             self.showNormal()
         else:
             self.showMaximized()
-        self.maximize.setIcon(icon("restore" if self.isMaximized() else "max",17))
 
     def fullscreen(self):
+        # Qt can deliver the new window size after the state change. Keep the
+        # native video surface at its old size until both changes are queued.
+        self.setUpdatesEnabled(False)
+        self.layout().setEnabled(False)
         if self.isFullScreen():
             self.showMaximized() if self.was_max else self.showNormal()
-            self.top.show()
         else:
-            self.was_max = self.isMaximized()
-            self.top.hide()
             self.showFullScreen()
-        self.full_btn.setIcon(icon("exit" if self.isFullScreen() else "full"))
-        self.reveal()
+        # A zero-delay timer can run before the platform's resize event.
+        self.window_timer.start(16)
+
+    def finish_window_change(self):
+        layout = self.layout()
+        layout.setEnabled(True)
+        layout.invalidate()
+        layout.activate()
+        self.setUpdatesEnabled(True)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() != QEvent.WindowStateChange:
+            return
+        self.maximize.setText("\ue923" if self.isMaximized() else "\ue922")
+        action = "Restore" if self.isMaximized() else "Maximize"
+        self.maximize.setToolTip(action)
+        self.maximize.setAccessibleName(action)
+        self.sync_overlay()
+        was_full = bool(event.oldState() & Qt.WindowFullScreen)
+        if was_full != self.isFullScreen():
+            if self.isFullScreen():
+                self.was_max = bool(event.oldState() & Qt.WindowMaximized)
+            self.full_btn.setIcon(icon("exit" if self.isFullScreen() else "full"))
+            self.reveal()
 
     def reveal(self):
+        self.click_timer.stop()
         self.manual_hide = False
         self.moved = time.monotonic()
         self.top.setVisible(not self.isFullScreen())
+        self.overlay.layout().setContentsMargins(0, 20 if self.isFullScreen() else 0, 0, 0)
         self.bottom.show()
         self.task.setVisible(self.task_active)
         self.unsetCursor()
@@ -290,15 +377,15 @@ class Player(QWidget):
             self.reveal()
             return
         self.manual_hide = True
-        self.top.hide()
         self.bottom.hide()
         self.task.hide()
-        self.setCursor(Qt.BlankCursor)
+        if self.isFullScreen():
+            self.setCursor(Qt.BlankCursor)
 
     def escape(self):
         if self.isFullScreen():
             self.fullscreen()
-        elif self.manual_hide:
+        elif self.manual_hide or self.click_timer.isActive():
             self.reveal()
         elif self.ready:
             self.engine.pause = True
@@ -313,6 +400,8 @@ class Player(QWidget):
         if self.jobs.proc:
             return
         self.progress(text)
+        # A keyboard shortcut should give feedback even with the controls hidden.
+        self.task.show()
         self.hide_message.start(5500)
 
     def dismiss(self):
@@ -322,6 +411,16 @@ class Player(QWidget):
     def clear_task(self):
         self.task_active = False
         self.task.hide()
+
+    def position_subtitles(self):
+        # The floating notice at the top never changes subtitle placement.
+        position = 100
+        if self.overlay.isVisible() and self.bottom.isVisible():
+            height = self.overlay.height()
+            position = max(50, round(100 * (height - self.bottom.height()) / max(1, height)))
+        if position != self.subtitle_position:
+            self.engine.sub_pos = position
+            self.subtitle_position = position
 
     def tick(self):
         if self.last_mouse != QCursor.pos():
@@ -335,6 +434,7 @@ class Player(QWidget):
                 self.setCursor(Qt.BlankCursor)
         if not self.ready:
             return
+        self.position_subtitles()
         p = self.engine
         self.duration = p.duration or 0
         pos = p.time_pos or 0
@@ -346,7 +446,7 @@ class Player(QWidget):
         self.total.setText(stamp(self.duration))
         key = "play" if p.pause or p.eof_reached else "pause"
         if key != self.play_icon:
-            self.play.setIcon(icon(key,21,"#092329"))
+            self.play.setIcon(icon(key,23,INK))
             self.play_icon = key
         self.filename.setText(self.filename.fontMetrics().elidedText(Path(self.media).name,Qt.ElideMiddle,self.filename.width()-10))
 
@@ -407,7 +507,7 @@ class Player(QWidget):
         graph = filters(self.night,**self.sound)
         self.engine.af = f"lavfi=[{graph}]" if graph else ""
         self.settings.setValue("night",self.night)
-        self.moon.setIcon(icon("moon",22,MINT if self.night else WHITE))
+        self.moon.setIcon(icon("moon",22,ACCENT if self.night else WHITE))
         self.moon.setObjectName("on" if self.night else "")
         self.moon.style().polish(self.moon)
 
@@ -416,8 +516,22 @@ class Player(QWidget):
         self.settings.setValue(key,v)
         self.apply_timer.start(110)
 
+    def close_popup(self, anchor):
+        """Close the current popup and return whether this is its own opener."""
+        popup = QApplication.activePopupWidget()
+        if popup is None or popup.parentWidget() is not self:
+            return False
+        same = getattr(popup, "anchor", None) is anchor
+        popup.close()
+        return same
+
     def recent_menu(self):
+        if self.close_popup(self.history):
+            return
         menu = QMenu(self)
+        menu.anchor = self.history
+        menu.setAttribute(Qt.WA_TranslucentBackground)
+        menu.aboutToHide.connect(menu.deleteLater)
         if not self.recent:
             menu.addAction("No recent files").setEnabled(False)
         for file in self.recent:
@@ -427,8 +541,7 @@ class Player(QWidget):
         if self.recent:
             menu.addSeparator()
             menu.addAction("Clear history",self.clear_history)
-        menu.exec(self.history.mapToGlobal(QPoint(0,self.history.height())))
-        menu.deleteLater()
+        menu.popup(self.history.mapToGlobal(QPoint(0,self.history.height())))
 
     def clear_history(self):
         self.recent = []
@@ -480,11 +593,10 @@ class Player(QWidget):
         if self.engine.idle_active:
             self.ready = False
             self.media = ""
-            self.stage.setCurrentWidget(self.land)
-            self.land.open.show()
-            self.land.info.setText("or drop a video or audio file here")
+            self.stage.setCurrentWidget(self.home)
+            self.home.set_audio()
             self.play_icon = "play"
-            self.play.setIcon(icon("play",21,"#092329"))
+            self.play.setIcon(icon("play",23,INK))
             self.filename.clear()
             self.timeline.setValue(0)
             self.elapsed.setText("00:00")
@@ -498,21 +610,16 @@ class Player(QWidget):
         self.duration = self.engine.duration or 0
         self.audio_only = not any(t["type"]=="video" and not t.get("albumart") for t in self.engine.track_list)
         if self.audio_only:
-            self.land.open.hide()
-            self.land.info.setText(self.fontMetrics().elidedText(Path(self.media).stem,Qt.ElideMiddle,620))
-            self.stage.setCurrentWidget(self.land)
+            self.home.set_audio(Path(self.media).stem)
+            self.stage.setCurrentWidget(self.home)
         self.recent = [self.media]+[f for f in self.recent if f!=self.media][:9]
         self.settings.setValue("recent",self.recent)
-        path = Path(self.media)
-        sidecar = self.pending or next((str(path.with_suffix(tag+s))
-                                      for tag in ("",".en",".eng",".sk",".slk",".cs")
-                                      for s in SUBS if path.with_suffix(tag+s).is_file()),"")
+        sidecar = self.pending or next((str(p) for p in sidecars(self.media)), "")
         if sidecar:
             self.add_subs(sidecar)
         else:
             selected = next((t for t in self.tracks("audio") if t["selected"]),None)
-            if selected:
-                self.jobs.restore(self.media,selected.get("ff-index"))
+            self.jobs.restore(self.media,selected.get("ff-index") if selected else None)
         self.tick()
 
     def closeEvent(self, event):
@@ -546,22 +653,39 @@ class Player(QWidget):
             self.engine.aid = track
 
     def audio_panel(self):
+        if self.close_popup(self.tune):
+            return
         panel = Panel(self,"Audio and playback")
+        panel.box.setSpacing(9)
         if self.tracks("audio"):
             panel.choice("Audio track", self.choices("audio"), self.engine.aid,self.change_audio)
         panel.choice("Playback speed", [(f"{v:g} ×",v) for v in (.5,.75,1,1.25,1.5,1.75,2)],
                      self.engine.speed, lambda v:setattr(self.engine,"speed",v))
+        def night_label():
+            return "Night mode  ·  " + ("On" if self.night else "Off")
+
         def switch():
             self.toggle_night()
-            toggle.setText("  Night mode    ·    " + ("On" if self.night else "Off"))
-        toggle = button("moon",switch,width=0,height=40,color=MINT,style="secondary",
-                        text="  Night mode    ·    " + ("On" if self.night else "Off"))
+            toggle.setText(night_label())
+            toggle.setAccessibleName(toggle.text())
+        toggle = action_button(night_label(), switch, height=40)
         panel.box.addWidget(toggle)
         panel.note("Night mode softens loud scenes and brings out dialogue. Lower the peak limit to make sudden sounds quieter.")
+        sliders = {}
         for key, title, low, high, unit in [("ceiling","Peak limit",-24,-1," dBFS"),
                                             ("strength","Volume leveling",0,100,"%"),
                                             ("speech","Dialogue boost",0,100,"%")]:
-            panel.scale(title,low,high,self.sound[key],unit,lambda v,k=key:self.configure(k,v))
+            sliders[key] = panel.scale(title,low,high,self.sound[key],unit,
+                                       lambda v,k=key:self.configure(k,v))
+
+        def reset_night():
+            for key, value in NIGHT_DEFAULTS.items():
+                sliders[key].setValue(value)
+                sliders[key].change(value)
+            self.apply_timer.stop()
+            self.apply_sound()
+
+        panel.box.addWidget(action_button("Restore night mode defaults", reset_night, height=36))
         panel.show_at(self.tune)
 
     def can_process(self):
@@ -587,20 +711,33 @@ class Player(QWidget):
             self.engine.sub_delay = 0
             self.source = path
             selected = next((t for t in self.tracks("audio") if t["selected"]),None)
-            if not selected or not self.jobs.restore(self.media, selected.get("ff-index"), path):
+            track = selected.get("ff-index") if selected else None
+            if self.jobs.restore(self.media, track, path, translated=True):
+                return
+            if selected and not self.jobs.restore(self.media, track, path):
                 self.start_job(source=path)
         except (ValueError,RuntimeError, SystemError):
             self.message("Unable to load subtitles.")
 
-    def start_job(self, source="", target="", language=""):
+    def start_job(self, source="", target="", language="", inputs=None, fallback=True):
         selected = next((t for t in self.tracks("audio") if t["selected"]),None)
-        if not selected or "ff-index" not in selected:
+        track = selected.get("ff-index") if selected else None
+        if inputs is None:
+            inputs = [] if source else self.translation_sources()
+        if track is None and not inputs:
             self.message("Select an audio track to process subtitles.")
             return
         try:
-            self.jobs.start(self.media,selected["ff-index"],self.duration,source,target,language)
+            self.jobs.start(self.media,track,self.duration,source,target,language,inputs,fallback)
         except OSError:
             self.message("Check file permissions and available disk space.")
+
+    def translation_sources(self):
+        inputs = text_sources(self.media, self.source, self.tracks("sub"))
+        for path, (sid, name) in self.generated.items():
+            if inputs and name == "Synced" and sid == self.engine.sid:
+                inputs[0]["synced"] = path
+        return inputs
 
     def attach_result(self,path,name):
         try:
@@ -631,6 +768,8 @@ class Player(QWidget):
             self.message(f"Subtitle delay  ·  {self.engine.sub_delay:+.2f} s")
 
     def captions_panel(self):
+        if self.close_popup(self.cc):
+            return
         self.reveal()
         panel = Panel(self,"Subtitles")
         def run(action):
@@ -638,11 +777,9 @@ class Player(QWidget):
             action()
         if not self.ready:
             panel.note("Open a video, then drop an SRT, ASS, SSA, or VTT file here.")
-            panel.box.addWidget(button("folder",lambda:run(self.open_dialog),width=0,height=42,
-                                       color="#092329",text="  Open file",style="primary"))
+            panel.box.addWidget(action_button("Open file", lambda: run(self.open_dialog), "primary", 42))
         else:
-            panel.box.addWidget(button("folder",lambda:run(self.add_dialog),width=0,height=42,
-                                       color="#092329",text="  Add and sync subtitles",style="primary"))
+            panel.box.addWidget(action_button("Add and sync subtitles", lambda: run(self.add_dialog), "primary", 42))
             panel.note("ThePlayer matches subtitles to speech in the selected audio track. You can switch back to the original at any time.")
             tracks = self.choices("sub")
             if tracks:
@@ -668,14 +805,12 @@ class Player(QWidget):
                 def refresh():
                     save.setEnabled(bool(current()))
                     delay.setValue(self.engine.sub_delay)
-                save = button("save",lambda:run(lambda:self.export(current())),width=0,height=38,
-                              text="  Save generated subtitles",style="secondary")
+                save = action_button("Save generated subtitles", lambda: run(lambda: self.export(current())))
                 if self.generated:
                     panel.box.addWidget(save)
                     refresh()
             if self.source and not self.jobs.proc:
-                panel.box.addWidget(button("recent",lambda:run(lambda:self.start_job(source=self.source)),
-                                           width=0,text="  Sync again",style="secondary"))
+                panel.box.addWidget(action_button("Sync again", lambda: run(lambda: self.start_job(source=self.source))))
         panel.show_at(self.cc)
 
     def subtitle_size(self,v):
@@ -683,27 +818,37 @@ class Player(QWidget):
         self.settings.setValue("size",v)
 
     def ai_panel(self):
+        if self.close_popup(self.ai):
+            return
         panel = Panel(self,"AI subtitles")
-        panel.note("Transcription and translation run on your computer. Your audio stays on this device.")
+        panel.note("Everything runs offline on your computer.")
         if self.jobs.proc:
-            panel.note("Processing subtitles…")
-            panel.box.addWidget(button("stop",lambda:(panel.close(),self.jobs.cancel()),width=0,
-                                       text="  Cancel processing",style="secondary"))
-        elif not self.ready:
+            panel.note("Syncing subtitles…" if self.jobs.syncing else "Processing subtitles…")
+            panel.box.addWidget(action_button("Cancel processing", lambda: (panel.close(), self.jobs.cancel())))
+        if self.jobs.proc and not self.jobs.syncing:
+            panel.show_at(self.ai)
+            return
+        if not self.ready:
             panel.note("Open a video or audio file to generate subtitles.")
-            panel.box.addWidget(button("folder",lambda:(panel.close(),self.open_dialog()),width=0,height=42,
-                                       color="#092329",text="  Open file",style="primary"))
+            panel.box.addWidget(action_button("Open file", lambda: (panel.close(), self.open_dialog()), "primary", 42))
         else:
-            source = panel.choice("Audio language",[("Detect automatically","")]+LANGUAGES,"")
+            inputs = self.translation_sources()
+            options = [("Auto · subtitles first", "auto")]
+            options.extend((item["label"], str(i)) for i, item in enumerate(inputs))
+            options.append(("Audio only", "audio"))
+            mode = panel.choice("Source", options, "auto")
+            source = panel.choice("Source language",[("Detect automatically","")]+LANGUAGES,"")
             target = panel.choice("Subtitle language",[("Original language","")]+LANGUAGES,
                                   self.settings.value("target","en"))
-            panel.note("Subtitles appear as they are generated. Open CC to save them.")
+            panel.note("Auto uses subtitle files, then embedded text, then audio. Open CC to save the result.")
             def run():
                 self.settings.setValue("target",target.currentData())
-                self.start_job(target=target.currentData(),language=source.currentData())
+                choice = mode.currentData()
+                selected = inputs if choice == "auto" else [] if choice == "audio" else [inputs[int(choice)]]
+                self.start_job(target=target.currentData(),language=source.currentData(),
+                               inputs=selected, fallback=choice == "auto")
                 panel.close()
-            panel.box.addWidget(button("ai",run,width=0,height=42,text="  Generate subtitles",
-                                       color="#092329",style="primary"))
+            panel.box.addWidget(action_button("Generate subtitles", run, "primary", 42))
         panel.show_at(self.ai)
 
 

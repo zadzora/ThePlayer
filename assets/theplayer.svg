@@ -1,25 +1,49 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">
   <title>ThePlayer</title>
   <defs>
-    <linearGradient id="spine" gradientUnits="userSpaceOnUse" x1="25" y1="8" x2="30" y2="107">
-      <stop stop-color="#4781ff"/>
-      <stop offset=".43" stop-color="#6c69fc"/>
-      <stop offset="1" stop-color="#392da3"/>
+    <linearGradient id="glass" x2=".7" y2="1">
+      <stop stop-color="#acefff"/>
+      <stop offset=".18" stop-color="#478cff"/>
+      <stop offset=".5" stop-color="#393ee1"/>
+      <stop offset=".76" stop-color="#7332d5"/>
+      <stop offset="1" stop-color="#ff9dda"/>
     </linearGradient>
-    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="28" y1="3" x2="94" y2="76">
-      <stop stop-color="#a1ffe1"/>
-      <stop offset=".42" stop-color="#44f2cb"/>
-      <stop offset=".76" stop-color="#12cede"/>
-      <stop offset="1" stop-color="#0581c3"/>
+    <radialGradient id="lens" cx=".49" cy=".6" r=".61">
+      <stop stop-color="#04054c"/>
+      <stop offset=".68" stop-color="#161278" stop-opacity=".65"/>
+      <stop offset=".91" stop-color="#7f99ff" stop-opacity=".17"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity=".45"/>
+    </radialGradient>
+    <linearGradient id="rim" x2=".42" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".36" stop-color="#e7feff" stop-opacity=".48"/>
+      <stop offset=".64" stop-color="#b0a7ff" stop-opacity=".28"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".9"/>
     </linearGradient>
-    <linearGradient id="wave" gradientUnits="userSpaceOnUse" x1="13" y1="113" x2="100" y2="58">
-      <stop stop-color="#7773ff"/>
-      <stop offset=".34" stop-color="#487fff"/>
-      <stop offset=".75" stop-color="#26cdfa"/>
-      <stop offset="1" stop-color="#7dfff1"/>
+    <linearGradient id="spine" x2=".25" y2="1">
+      <stop stop-color="#236eff"/>
+      <stop offset=".52" stop-color="#7496ff"/>
+      <stop offset="1" stop-color="#4329dc"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".85" y2=".86">
+      <stop stop-color="#f8ffff"/>
+      <stop offset=".3" stop-color="#9dfff7"/>
+      <stop offset=".72" stop-color="#31daff"/>
+      <stop offset="1" stop-color="#407bff"/>
+    </linearGradient>
+    <linearGradient id="wave" x2="1" y2="-.16">
+      <stop stop-color="#ffb5f8"/>
+      <stop offset=".34" stop-color="#ab8aff"/>
+      <stop offset=".7" stop-color="#73ccff"/>
+      <stop offset="1" stop-color="#fff"/>
     </linearGradient>
   </defs>
-  <path fill="url(#spine)" d="M10 102V26C10 13 19 5 31 5L47 33C39 38 37 46 37 56V83C37 97 25 105 18 115Q10 111 10 102Z"/>
-  <path fill="url(#sky)" d="M10 30C10 9 25 0 43 10L108 47C122 55 124 69 112 78L83 65L43 42C26 32 10 46 10 66Z"/>
-  <path fill="url(#wave)" d="M10 96C10 85 19 76 32 76C48 76 55 85 75 73C92 63 110 52 118 63C122 71 116 78 106 84L43 119C26 129 10 121 10 102Z"/>
+  <path id="tile" fill="url(#glass)" d="M64 2C113 2 126 7 126 64S113 126 64 126 2 121 2 64 15 2 64 2"/>
+  <path fill="url(#lens)" stroke="url(#rim)" stroke-width="2" d="M64 2C113 2 126 7 126 64S113 126 64 126 2 121 2 64 15 2 64 2"/>
+  <path fill="#fff" fill-opacity=".09" d="M6 74C5 11 11 6 62 6C110 6 117 12 121 43Q38 25 6 74"/>
+  <g transform="translate(24 20) scale(.69)" stroke="url(#rim)" stroke-width="1.5">
+    <path fill="url(#spine)" d="M10 102V26C10 13 19 5 31 5L47 33C39 38 37 46 37 56V83C37 97 25 105 18 115Q10 111 10 102Z"/>
+    <path fill="url(#sky)" d="M10 30C10 9 25 0 43 10L108 47C122 55 124 69 112 78L83 65L43 42C26 32 10 46 10 66Z"/>
+    <path fill="url(#wave)" d="M10 96C10 85 19 76 32 76C48 76 55 85 75 73C92 63 110 52 118 63C122 71 116 78 106 84L43 119C26 129 10 121 10 102Z"/>
+  </g>
 </svg>

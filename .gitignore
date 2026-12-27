@@ -8,7 +8,9 @@ models/
 *.ico
 *.png
 !assets/aurora.png
+!assets/liquid.png
 !docs/theplayer.png
+!docs/playback.png
 *.lnk
 .env
 .env.*

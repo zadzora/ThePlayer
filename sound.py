@@ -1,7 +1,11 @@
 """Audio graphs for the player's private mpv instance."""
 
 
-def filters(enabled, ceiling=-12, strength=75, speech=55):
+NIGHT_DEFAULTS = {"ceiling": -12, "strength": 75, "speech": 55}
+
+
+def filters(enabled, ceiling=NIGHT_DEFAULTS["ceiling"], strength=NIGHT_DEFAULTS["strength"],
+            speech=NIGHT_DEFAULTS["speech"]):
     if not enabled:
         return ""
     ceiling = min(-1, max(-24, ceiling))

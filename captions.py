@@ -9,6 +9,7 @@ import traceback
 
 import numpy as np
 import pysubs2
+from dialogue import Names, translate_cues, translate_names
 
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / "models"
@@ -156,8 +157,14 @@ class Translator:
         self.engine = ctranslate2.Translator(str(folder), device=device, compute_type="int8_float16" if device == "cuda" else "int8", intra_threads=4)
         self.tokenizer = sentencepiece.SentencePieceProcessor(model_file=str(folder / "sentencepiece.bpe.model"))
         self.codes = set(json.loads((folder / "shared_vocabulary.json").read_text("utf8")))
+        self.names = Names()
 
     def convert(self, lines, src, dest):
+        if src == "en":
+            return translate_names(lines, self.names, lambda texts: self.batch(texts, src, dest))
+        return self.batch(lines, src, dest)
+
+    def batch(self, lines, src, dest):
         src = {"jw": "jv"}.get(src, src)
         if f"__{src}__" not in self.codes or f"__{dest}__" not in self.codes:
             raise ValueError(f"Translation from {src} to {dest} is unavailable. Select Original language.")
@@ -166,6 +173,94 @@ class Translator:
                                               beam_size=4, max_batch_size=16, max_decoding_length=180,
                                               no_repeat_ngram_size=4)
         return [self.tokenizer.decode(r.hypotheses[0][1:]).strip() or line for r, line in zip(results, lines)]
+
+
+def embedded_subs(media, index):
+    import av
+    subs = pysubs2.SSAFile()
+    with av.open(media, options={"protocol_whitelist": "file"}) as container:
+        stream = next((s for s in container.streams.subtitles if s.index == index), None)
+        if stream is None:
+            raise ValueError("Subtitle track unavailable.")
+        origin = (container.start_time or 0) / av.time_base
+        for packet in container.demux(stream):
+            if packet.pts is None or not packet.duration:
+                continue
+            start = round((float(packet.pts * packet.time_base) - origin) * 1000)
+            end = start + round(packet.duration * packet.time_base * 1000)
+            for sub in packet.decode():
+                if getattr(sub, "dialogue", None):
+                    subs.append(pysubs2.SSAEvent(start=max(0, start), end=end,
+                                                 text=sub.dialogue.decode("utf8", "replace")))
+    return subs
+
+
+def detect_text_language(events):
+    from langdetect import DetectorFactory, detect, LangDetectException
+    DetectorFactory.seed = 0
+    sample = " ".join(e.plaintext for e in events[:200])
+    # Short title cards with mostly proper names are unreliable for n-gram detection.
+    if len(sample) < 80 and re.fullmatch(r"(?:hello,? +)?(?:mr|mrs|dr)\.? +[a-z]+(?: +[a-z]+){0,2}[.!?]?", sample, re.I):
+        return "en"
+    try:
+        return detect(sample).split("-")[0]
+    except LangDetectException:
+        return ""
+
+
+def read_input(job, report):
+    import av
+    inputs = job.get("inputs", [])
+    if job.get("fallback") and job.get("language"):
+        # A manually chosen source language should never be applied to a different tagged file.
+        inputs = [i for i in inputs if not i.get("language") or i["language"] == job["language"]]
+    for item in inputs:
+        report("Reading " + item["label"], 0)
+        try:
+            if "path" in item:
+                subs = load_subs(item.get("synced") or item["path"])
+            else:
+                subs = embedded_subs(job["media"], item["stream"])
+            events = [e for e in subs if e.is_text and e.end > e.start and e.plaintext.strip()]
+            if not any(c.isalpha() for e in events for c in e.plaintext):
+                continue
+            src = job.get("language") or item.get("language")
+            if job["target"] and not src:
+                src = detect_text_language(events)
+                # Telugu is recognized by langdetect but absent from this M2M vocabulary.
+                if not src or src == "te":
+                    continue
+            return events, src, item
+        except (OSError, ValueError, pysubs2.exceptions.Pysubs2Error, av.error.FFmpegError):
+            continue
+    if job.get("inputs") and (not job.get("fallback", True) or job["track"] is None):
+        raise ValueError("No readable subtitle text. Choose another source or set the source language.")
+    return None
+
+
+def translate_file(job, report, device, data):
+    events, src, _ = data
+    dest = job["target"]
+    output = pysubs2.SSAFile()
+    if not dest or src == dest:
+        output.events = events
+        output.save(job["out"], encoding="utf-8")
+        return "Original subtitle text is ready."
+    report(f"Translating {src.upper()} → {dest.upper()}", 0)
+    translator = Translator(device)
+    if src == "en":
+        translator.names.learn(e.plaintext.replace("\n", " ") for e in events)
+    for i in range(0, len(events), 32):
+        batch = events[i:i+32]
+        cues = [(e.start/1000, e.end/1000, e.plaintext.strip()) for e in batch]
+        texts = translate_cues(cues, translator, src, dest)
+        for event, text in zip(batch, texts, strict=True):
+            cue = pysubs2.SSAEvent(start=event.start, end=event.end)
+            cue.plaintext = "\n".join(textwrap.fill(line, width=43, break_long_words=False) for line in text.splitlines())
+            output.append(cue)
+        output.save(job["out"], encoding="utf-8")
+        report(f"Translating {src.upper()} → {dest.upper()}", min(99, 100*len(output)//len(events)), len(output))
+    return "Subtitles translated. Open CC to save them."
 
 
 def phrases(segment):
@@ -198,7 +293,7 @@ def generate(job, report, device):
         duration = max(job["duration"], 1)
         segments, info = model.transcribe(block, language=source, beam_size=3, word_timestamps=True,
                                           vad_filter=True, vad_parameters={"min_silence_duration_ms": 550},
-                                          condition_on_previous_text=False)
+                                          condition_on_previous_text=True)
         lines = []
         for seg in segments:
             lines.extend((a, b, text) for a, b, text in phrases(seg) if text)
@@ -211,7 +306,7 @@ def generate(job, report, device):
         if target and target != info.language:
             report(f"Translating · {target.upper()}", min(99, int(100*(base+lines[-1][1])/duration)))
             translator = translator or Translator(device)
-            texts = translator.convert(texts, info.language, target)
+            texts = translate_cues(lines, translator, info.language, target)
         for (start, end, _), text in zip(lines, texts):
             a = round(1000 * (base + start))
             b = max(a+750, round(1000 * (base + end + 0.18)))
@@ -237,20 +332,28 @@ def main(folder):
         status.write_text(json.dumps([title, percent, count]), encoding="utf8")
 
     try:
-        report("Preparing audio", 0)
+        report("Preparing subtitles", 0)
         if job["source"]:
             result = sync(job, report)
         else:
+            data = read_input(job, report)
+            if data and "path" in data[2]:
+                (folder / "source.txt").write_text(data[2]["path"], "utf8")
+            def process(device):
+                if data:
+                    return translate_file(job, report, device, data)
+                return generate(job, report, device)
+
             dlls = ROOT / "gpu" if getattr(sys, "frozen", False) else Path(sys.prefix) / "Lib/site-packages/nvidia/cublas/bin"
             os.environ["PATH"] = str(dlls) + os.pathsep + os.environ["PATH"]
             import ctranslate2
             try:
                 gpu = ctranslate2.get_cuda_device_count() > 0 and (dlls / "cublas64_12.dll").exists()
-                result = generate(job, report, "cuda" if gpu else "cpu")
+                result = process("cuda" if gpu else "cpu")
             except RuntimeError:
                 if not gpu:
                     raise
-                result = generate(job, report, "cpu")
+                result = process("cpu")
         report(result, 100)
     except Exception as error:
         (folder / "error.log").write_text(traceback.format_exc(), "utf8")

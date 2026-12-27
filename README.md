@@ -26,7 +26,9 @@ To add ThePlayer to the **Open with** menu for your Windows account, run `.\regi
 
 Drop a video or audio file into the window or select **Open file**. Use the clock icon to reopen a recent file or clear the list. Open **Audio and playback** to switch audio tracks or change playback speed.
 
-Click the video once to hide the controls and again to bring them back. Double-click to pause or resume. Hover over the timeline to see the time, then click or drag to seek. Press **F** to toggle full screen.
+The controls float over the video. Click the video once to hide the playback controls and again to bring them back. The picture stays the same size, and text subtitles move above the controls while they are visible. The top bar stays visible in normal and maximized windows. Double-click the video or press **F** to toggle full screen. Press **Space** to pause or resume. Hover over the timeline to see the time, then click or drag to seek.
+
+![ThePlayer showing a video behind the translucent controls](docs/playback.png)
 
 ### Night mode
 
@@ -53,10 +55,12 @@ Open **CC** to switch tracks, turn subtitles off, adjust size or delay, or sync 
 ### Generate and translate subtitles
 
 1. Open a file and select the sparkles icon for **AI subtitles**.
-2. Choose the audio language or leave **Detect automatically** selected.
-3. Choose a subtitle language. English is the default. Select **Original language** for a transcript without translation.
-4. Select **Generate subtitles**. For longer videos, subtitles appear as each segment finishes.
-5. To keep a separate copy, select the generated track in **CC** and choose **Save generated subtitles**.
+2. Leave **Source** on **Auto · subtitles first** to use an added file or a matching SRT, ASS, SSA or VTT file. If none are readable, ThePlayer tries embedded text tracks and finally speech recognition. You can also select a specific file, embedded track or **Audio only**.
+3. Leave **Source language** on **Detect automatically** or pick the language of the chosen source. Detection uses language tags and an offline text detector for untagged subtitles.
+4. Choose a subtitle language. English is the default. Select **Original language** to skip translation.
+5. Select **Generate subtitles**. Open **CC** and choose **Save generated subtitles** to keep a separate copy.
+
+Translation keeps the source cue times, including corrections on a selected synced track. Starting translation while sync is still running cancels sync and uses the original timing. ThePlayer can join a sentence split over adjacent cues and tries to preserve English names, especially names following titles such as Dr. A written source helps distinguish words that sound alike, such as “sun” and “son”.
 
 Switching files or audio tracks cancels the current job. ThePlayer uses a compatible NVIDIA GPU when available and otherwise runs on the CPU. Review generated text for errors, especially names and translations.
 
@@ -100,3 +104,4 @@ The tests cover playback controls, language preferences, subtitle timing, cached
 - [PySide6](https://doc.qt.io/qtforpython-6/) provides the desktop interface.
 - [faster-whisper](https://github.com/SYSTRAN/faster-whisper) uses [Whisper Small](https://huggingface.co/Systran/faster-whisper-small) for transcription and Silero VAD for speech detection.
 - [M2M-100 418M](https://huggingface.co/mydubber-org/m2m100-418M-ct2-int8) runs through CTranslate2 for offline translation.
+- [langdetect](https://pypi.org/project/langdetect/) identifies the language of untagged subtitles locally.

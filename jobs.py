@@ -15,12 +15,15 @@ class Jobs(QObject):
     def __init__(self, parent):
         super().__init__(parent)
         self.proc = None
+        self.syncing = False
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.cache = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)) / "Captions"
 
-    def key(self, media, track, source=""):
+    def key(self, media, track, source="", translated=False):
         parts = [track]
+        if translated:
+            parts.append("translation")
         for path in (media, source):
             if path:
                 file = Path(path)
@@ -28,15 +31,15 @@ class Jobs(QObject):
                 parts.append([str(file.resolve()).casefold(),stat.st_size,stat.st_mtime_ns])
         return self.cache / (hashlib.sha256(json.dumps(parts).encode()).hexdigest()+".json")
 
-    def restore(self, media, track, source=""):
+    def restore(self, media, track, source="", translated=False):
         try:
-            data = json.loads(self.key(media,track,source).read_text("utf8"))
+            data = json.loads(self.key(media,track,source,translated).read_text("utf8"))
             output = (self.cache / data["file"]).resolve()
             if self.cache not in output.parents or not output.is_file():
                 return False
             # Older cache entries stored localized display names.
             name = data["name"]
-            if source:
+            if source and not translated:
                 name = "Synced"
             elif name == "AI · Originál":
                 name = "AI · Original"
@@ -45,15 +48,23 @@ class Jobs(QObject):
         except (OSError, ValueError, KeyError, TypeError):
             return False
 
-    def start(self, media, track, duration, source="", target="", language=""):
+    def start(self, media, track, duration, source="", target="", language="", inputs=None, fallback=True):
         self.cancel()
+        self.syncing = bool(source)
         self.index = self.key(media,track,source)
+        self.text_indices = {}
+        for item in inputs or []:
+            if "path" in item:
+                try:
+                    self.text_indices[item["path"]] = self.key(media,track,item["path"],translated=True)
+                except OSError:
+                    continue
         self.cache.mkdir(parents=True, exist_ok=True)
         self.folder = Path(tempfile.mkdtemp(dir=self.cache))
         self.output = self.folder / ("sync.ass" if source.lower().endswith((".ass", ".ssa")) else "subtitles.srt")
         self.name = "Synced" if source else "AI · " + (target.upper() or "Original")
         job = dict(media=media, track=track, duration=duration, source=source,
-                   target=target, language=language, out=str(self.output))
+                   target=target, language=language, inputs=inputs or [], fallback=fallback, out=str(self.output))
         (self.folder/"request.json").write_text(json.dumps(job), "utf8")
         self.partial = 0
         self.proc = QProcess(self)
@@ -94,7 +105,10 @@ class Jobs(QObject):
             self.ready.emit(str(self.output), self.name)
             metadata = {"file":str(self.output.relative_to(self.cache)), "name":self.name}
             try:
-                self.index.write_text(json.dumps(metadata), "utf8")
+                used = self.folder / "source.txt"
+                index = self.text_indices.get(used.read_text("utf8")) if used.exists() else self.index
+                if index:
+                    index.write_text(json.dumps(metadata), "utf8")
             except OSError:
                 pass
         elif percent != -1:

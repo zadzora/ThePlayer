@@ -1,46 +1,72 @@
 from PySide6.QtCore import Qt, QSize, QPoint, QPointF, QRectF
-from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QRadialGradient, QPainterPath
+from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QPainterPath
 from PySide6.QtWidgets import (QFrame, QLabel, QPushButton, QSlider, QWidget, QHBoxLayout,
-                               QVBoxLayout, QComboBox)
-from art import MINT, WHITE, FADED, icon
+                               QVBoxLayout, QComboBox, QGraphicsDropShadowEffect)
+from art import WHITE, FADED, icon, scenery
 
 STYLE = """
-QWidget { color:#e9eff8; font: 14px "Segoe UI"; }
-#root { background:#070e1c; }
+QWidget { color:white; font: 14px "Segoe UI"; }
+#root { background:#101132; }
 #screen { background:black; }
-#title { font-size:18px; font-weight:650; color:#f6fbff; }
-#filename { font-size:13px; color:#d5e0ee; }
-#clock { color:#deedf9; font:600 13px "Segoe UI"; }
-#muted { font-size:13px; color:#bac9dc; }
-#hint { font-size:14px; color:#e2edf9; font-weight:500; }
-#head { font-size:18px; font-weight:600; }
-#value { color:#70ebcd; font-weight:600; }
-#task { background:rgba(9,24,44,210); border:1px solid rgba(202,239,255,42); border-radius:14px; }
-#panel, QMenu { background:qlineargradient(x1:0,y1:0,x2:0.65,y2:1,stop:0 rgba(32,54,78,246),stop:1 rgba(11,21,41,244)); border:1px solid rgba(202,239,255,68); border-radius:18px; }
-QMenu { padding:7px; }
-QMenu::item { padding:9px 22px; border-radius:6px; }
-QMenu::item:selected { background:#29384e; }
-QMenu::item:disabled { color:#8894aa; }
-QMenu::separator { background:#324057; height:1px; margin:5px; }
-QPushButton { background:transparent; border:none; border-radius:8px; padding:0px; }
-QPushButton:hover { background:rgba(210,240,255,36); border:1px solid rgba(225,250,255,42); }
-QPushButton:pressed { background:rgba(224,246,255,62); }
-QPushButton:disabled { color:#72839c; }
-QPushButton#on { background:rgba(77,244,215,34); border:1px solid rgba(104,255,229,70); color:#70ebcd; }
-QPushButton#on:hover { background:#21454b; }
-QPushButton#quit:hover { background:#bc3452; }
-QPushButton#primary, QPushButton#play { color:#092329; background:qlineargradient(x1:0,y1:0,x2:.8,y2:1,stop:0 #b8ffec,stop:.52 #66f1d5,stop:1 #47cde5); border:1px solid #c0fff3; font-weight:650; border-radius:11px; }
-QPushButton#play { border-radius:26px; }
-QPushButton#open { color:white; background:qlineargradient(x1:0,y1:0,x2:0.2,y2:1,stop:0 rgba(170,245,255,73),stop:1 rgba(119,168,217,44)); border:1px solid rgba(219,250,255,130); border-top-color:rgba(236,255,255,200); font-weight:600; font-size:16px; border-radius:26px; }
-QPushButton#open:hover { background:rgba(107,244,223,80); border-color:#aefcf0; }
-QPushButton#primary:hover, QPushButton#play:hover { background:#9cf8df; }
-QPushButton#primary:pressed, QPushButton#play:pressed { background:#49ceb9; }
-QPushButton#secondary { border:1px solid rgba(195,237,255,60); background:rgba(160,207,255,19); font-weight:550; }
-QPushButton#secondary:hover { background:#2c3950; }
-QPushButton#primary:disabled { background:#314654; color:#9cb5bb; }
-QComboBox, QDoubleSpinBox { background:rgba(5,14,30,130); padding:7px 10px; border:1px solid rgba(202,239,255,49); border-radius:9px; }
-QComboBox QAbstractItemView { background:#101a29; selection-background-color:#264157; padding:4px; outline:0; }
-QToolTip { color:white; background:#1b273c; border:1px solid #36445a; padding:4px; }
+#overlay #header {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(0,0,0,160),
+               stop:.46 rgba(0,0,0,105),stop:1 rgba(0,0,0,0));
+}
+QPushButton#caption, QPushButton#quit {
+    font:10px "Segoe MDL2 Assets"; border-radius:0; padding:0;
+}
+QPushButton#quit:hover { background:#c42b1c; }
+QPushButton#quit:pressed { background:#a5261c; }
+#title { font-size:35px; font-weight:650; letter-spacing:-1px; }
+#filename { font-size:14px; font-weight:600; }
+#clock { color:#f6f7ff; font-weight:600; font-size:13px; }
+#muted { font-size:13px; color:#d5dcf4; }
+#hint { font-size:14px; color:#e4e6ff; }
+#head { font-size:19px; font-weight:600; }
+#value { color:#a7eaff; font-weight:600; }
+#notice { color:white; font-weight:600; }
+#task {
+    background:qlineargradient(x1:0,y1:0,x2:0,y2:1,stop:0 rgba(43,47,58,197),stop:1 rgba(9,11,18,177));
+    border:1px solid rgba(255,255,255,62); border-top-color:rgba(255,255,255,105); border-radius:19px;
+}
+#panel, QMenu {
+    background:qlineargradient(x1:0,y1:0,x2:.8,y2:1,stop:0 rgba(53,66,117,248),
+               stop:.45 rgba(29,31,66,246),stop:1 rgba(52,36,85,246));
+    border:1px solid rgba(229,234,255,98); border-top-color:rgba(255,255,255,170); border-radius:22px;
+}
+QMenu { padding:7px; border-radius:16px; }
+QMenu::item { padding:9px 22px; border-radius:9px; }
+QMenu::item:selected { background:rgba(129,154,255,110); }
+QMenu::item:disabled { color:#adb6d8; }
+QMenu::separator { background:rgba(255,255,255,40); height:1px; margin:5px; }
+QPushButton { background:transparent; border:none; border-radius:15px; padding:0px; }
+QPushButton:hover { background:rgba(241,246,255,36); }
+QPushButton:pressed { background:rgba(224,235,255,65); }
+QPushButton:disabled { color:#9098be; }
+QPushButton#on { background:rgba(139,222,255,49); border:1px solid rgba(204,244,255,92); border-radius:19px; }
+QPushButton#on:hover { background:rgba(152,225,255,81); }
+QPushButton#primary, QPushButton#play {
+    color:#1c2045; font-weight:650; border-radius:20px; border:1px solid white;
+    background:qlineargradient(x1:.15,y1:0,x2:.65,y2:1,stop:0 #ffffff,stop:.6 #e6f4ff,stop:1 #ddd7ff);
+}
+QPushButton#play { border-radius:27px; }
+QPushButton#primary:hover, QPushButton#play:hover { background:white; }
+QPushButton#primary:pressed, QPushButton#play:pressed { background:#b9c9ff; }
+QPushButton#open { background:transparent; font-weight:600; font-size:17px; }
+QPushButton#secondary {
+    border:1px solid rgba(235,243,255,55); border-top-color:rgba(255,255,255,96);
+    background:rgba(212,224,255,26); font-weight:550; border-radius:17px;
+}
+QPushButton#secondary:hover { background:rgba(217,222,255,46); }
+QPushButton#secondary:pressed { background:rgba(130,152,255,55); }
+QPushButton#primary:disabled { background:#42496b; color:#b3b8d7; }
+QComboBox, QDoubleSpinBox {
+    background:rgba(9,12,45,95); padding:7px 10px; border:1px solid rgba(231,233,255,61); border-radius:11px;
+}
+QComboBox:hover, QDoubleSpinBox:hover { border-color:rgba(230,235,255,125); }
+QComboBox::drop-down { border:none; width:30px; }
+QComboBox QAbstractItemView { background:#232645; selection-background-color:#4b558d; padding:4px; outline:0; }
+QToolTip { color:white; background:#25284b; border:1px solid #5b628c; padding:4px; }
 """
 
 
@@ -65,7 +91,7 @@ def label(text, style=""):
 
 
 def button(key, action, tip="", size=21, width=38, height=38, color=WHITE, text="", style=""):
-    b = QPushButton(text)
+    b = OpenButton(text) if style == "open" else QPushButton(text)
     if key:
         b.setIcon(icon(key, size, color))
         b.setIconSize(QSize(size, size))
@@ -81,31 +107,94 @@ def button(key, action, tip="", size=21, width=38, height=38, color=WHITE, text=
     return b
 
 
-class GlassDock(QWidget):
-    """Translucent surface with a fine reflected rim around the transport controls."""
+def action_button(text, action, style="secondary", height=38):
+    return button(None, action, width=0, height=height, text=text, style=style)
+
+
+def shadow(widget, radius, offset, alpha):
+    effect = QGraphicsDropShadowEffect(widget)
+    effect.setBlurRadius(radius)
+    effect.setOffset(0, offset)
+    effect.setColor(QColor(3, 5, 39, alpha))
+    widget.setGraphicsEffect(effect)
+
+
+class Backdrop:
+    """Share the same crop between the wallpaper and its frosted surfaces."""
+    def __init__(self):
+        self.wallpaper = scenery()
+        self.frost = self.wallpaper.scaledToWidth(40, Qt.SmoothTransformation)
+
+    def draw(self, painter, window, area, frosted=False):
+        image = self.frost if frosted else self.wallpaper
+        if image.isNull():
+            return
+        scale = max(window.width()/image.width(), window.height()/image.height())
+        origin = QPointF(image.width()/2, image.height()/2) - window.center()/scale
+        source = QRectF(origin + area.topLeft()/scale, area.size()/scale)
+        painter.setRenderHint(QPainter.SmoothPixmapTransform)
+        painter.drawPixmap(area, image, source)
+
+
+class Glass(QWidget):
+    """Frost the home wallpaper or let the actual movie show through."""
+    def __init__(self, backdrop, dock=False):
+        super().__init__()
+        self.backdrop = backdrop
+        self.dock = dock
+
     def paintEvent(self, e):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        r = QRectF(self.rect()).adjusted(16.5, 6.5, -16.5, -14.5)
-        glass = QLinearGradient(r.topLeft(), r.bottomRight())
-        for t, color in [(0,"#bb25415c"),(.38,"#b9142c45"),(.7,"#c417263f"),(1,"#b5313955")]:
-            glass.setColorAt(t,QColor(color))
+        r = QRectF(self.rect()).adjusted(.75,.75,-.75,-.75)
+        radius = 34 if self.dock else r.height()/2
+        path = QPainterPath()
+        path.addRoundedRect(r, radius, radius)
+        p.save()
+        p.setClipPath(path)
+        video = isinstance(self.window(), VideoOverlay)
+        if video:
+            p.fillRect(r, QColor(9,11,18,162 if self.dock else 112))
+        else:
+            origin = self.mapTo(self.window(), QPoint(0,0))
+            window = QRectF(self.window().rect()).translated(-origin)
+            self.backdrop.draw(p, window, r, frosted=True)
+            p.fillRect(r, QColor(9,12,50,126 if self.dock else 90))
+        shine = QLinearGradient(r.topLeft(), r.bottomLeft())
+        for stop, alpha in [(0,76),(.06,51),(.46,27),(.86,18),(1,39)]:
+            shine.setColorAt(stop, QColor(236,245,255,alpha//2 if video else alpha))
+        p.fillRect(r, shine)
+        p.restore()
         rim = QLinearGradient(r.topLeft(), r.bottomLeft())
-        rim.setColorAt(0,QColor(200,242,255,108))
-        rim.setColorAt(.32,QColor(200,242,255,41))
-        rim.setColorAt(1,QColor(200,242,255,57))
-        p.setBrush(glass)
-        p.setPen(QPen(rim,1))
-        p.drawRoundedRect(r,24,24)
-        p.setPen(Qt.NoPen)
-        for radius, alpha in [(43,45),(33,38)]:
-            center = QPointF(r.center().x(), self.height()-52)
-            glow = QRadialGradient(center, radius)
-            glow.setColorAt(0,QColor(56,250,231,alpha))
-            glow.setColorAt(1,QColor(56,250,231,0))
-            p.setBrush(glow)
-            p.drawEllipse(center, radius, radius)
+        for stop, alpha in [(0,205),(.22,94),(.62,45),(1,120)]:
+            rim.setColorAt(stop, QColor(246,250,255,alpha//2 if video else alpha))
+        p.setPen(QPen(rim,1.25))
+        p.drawPath(path)
         p.end()
+
+
+class VideoOverlay(QWidget):
+    """Owned transparent window above mpv's native child, without taking focus."""
+    def __init__(self, player):
+        super().__init__(player, Qt.Tool | Qt.FramelessWindowHint |
+                         Qt.WindowDoesNotAcceptFocus | Qt.NoDropShadowWindowHint)
+        self.setObjectName("overlay")
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setAttribute(Qt.WA_ShowWithoutActivating)
+        self.setAcceptDrops(True)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(0,0,0,0)
+        box.setSpacing(0)
+        box.addStretch()
+
+    def wheelEvent(self, event):
+        self.parentWidget().wheelEvent(event)
+
+    def dragEnterEvent(self, event):
+        self.parentWidget().dragEnterEvent(event)
+
+    def dropEvent(self, event):
+        self.parentWidget().dropEvent(event)
 
 
 class TimeBubble(QWidget):
@@ -134,10 +223,10 @@ class TimeBubble(QWidget):
         tip.lineTo(w/2,36)
         tip.lineTo(w/2+6,30)
         tip.closeSubpath()
-        p.setPen(QPen(QColor(160,239,244,148),1))
+        p.setPen(QPen(QColor(218,222,255,140),1))
         g = QLinearGradient(0,0,0,36)
-        g.setColorAt(0,QColor(38,70,94,248))
-        g.setColorAt(1,QColor(11,28,49,248))
+        g.setColorAt(0,QColor(68,76,138,248))
+        g.setColorAt(1,QColor(29,29,69,248))
         p.setBrush(g)
         p.drawPath(path.united(tip))
         p.setPen(QColor("#f1ffff"))
@@ -178,12 +267,16 @@ class Slider(QSlider):
             if end > 9:
                 p.setPen(QPen(color, thickness, Qt.SolidLine, Qt.RoundCap))
                 p.drawLine(QPointF(9,y), QPointF(end,y))
-        bar(self.width()-9,QColor(196,221,248,55))
+        bar(self.width()-9,QColor(238,241,255,74))
         if self.hover is not None and self.duration:
             bar(self.x_for(self.hover), QColor(210,247,255,85))
         fill = QLinearGradient(9,0,max(10,x),0)
-        fill.setColorAt(0,QColor("#52b7ff") if self.duration else QColor("#38d6cf"))
-        fill.setColorAt(1,QColor(MINT))
+        fill.setColorAt(0,QColor("#85f1ff"))
+        if self.duration:
+            fill.setColorAt(.52,QColor("#b1caff"))
+            fill.setColorAt(1,QColor("#ffc4fc"))
+        else:
+            fill.setColorAt(1,QColor(WHITE))
         bar(x,fill)
         p.setPen(Qt.NoPen)
         if self.hover is not None and self.duration:
@@ -192,9 +285,9 @@ class Slider(QSlider):
         knob = QPointF(x,y)
         r = (7 if active else 6) if self.duration else (6 if active else 5)
         if active:
-            p.setBrush(QColor(92,248,224,55))
+            p.setBrush(QColor(219,232,255,65))
             p.drawEllipse(knob,r+5,r+5)
-        p.setBrush(QColor("#f0fffc" if active or self.duration else MINT))
+        p.setBrush(QColor(WHITE))
         p.drawEllipse(knob,r,r)
         p.end()
 
@@ -249,36 +342,104 @@ class Slider(QSlider):
             e.ignore()
 
 
-class Landscape(QWidget):
+class BrandMark(QWidget):
+    def __init__(self):
+        super().__init__()
+        self.logo = icon("brand")
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        shadow(self, 28, 9, 115)
+
+    def sizeHint(self):
+        return QSize(108,108)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        side = min(self.width(),self.height())
+        self.logo.paint(p, (self.width()-side)//2, 0, side, side)
+        p.end()
+
+
+class OpenButton(QPushButton):
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(1,1,-1,-1)
+        tint = QLinearGradient(r.topLeft(),r.bottomRight())
+        tint.setColorAt(0,QColor(100,226,255,110))
+        tint.setColorAt(.55,QColor(164,173,255,62))
+        tint.setColorAt(1,QColor(254,154,255,105))
+        p.setPen(Qt.NoPen)
+        p.setBrush(tint)
+        p.drawRoundedRect(r,26,26)
+        light = QLinearGradient(r.topLeft(),r.bottomLeft())
+        intensity = .4 if self.isDown() else 1.65 if self.underMouse() else 1
+        for stop, alpha in [(0,113),(.12,51),(.56,10),(.82,18),(1,68)]:
+            light.setColorAt(stop,QColor(255,255,255,round(alpha*intensity)))
+        p.setBrush(light)
+        edge = QLinearGradient(r.topLeft(),r.bottomLeft())
+        edge.setColorAt(0,QColor(255,255,255,235))
+        edge.setColorAt(.54,QColor(211,226,255,96))
+        edge.setColorAt(1,QColor(250,237,255,185))
+        p.setPen(QPen(edge,1.4))
+        p.drawRoundedRect(r,26,26)
+        p.end()
+        super().paintEvent(e)
+
+
+class Home(QWidget):
     def __init__(self, open_file):
         super().__init__()
         box = QVBoxLayout(self)
+        box.setContentsMargins(8,20,8,16)
         box.setSpacing(0)
-        box.addStretch(51)
-        self.mark = label("")
-        self.mark.setPixmap(icon("brand").pixmap(QSize(104,104),self.devicePixelRatioF()))
-        self.mark.setAttribute(Qt.WA_TransparentForMouseEvents)
+        box.addStretch(56)
+        self.mark = BrandMark()
         box.addWidget(self.mark,0,Qt.AlignCenter)
-        box.addSpacing(25)
-        self.open = button("folder", open_file, "Ctrl + O", 21, 196, 52, WHITE,
-                           "  Open file", "open")
+        box.addSpacing(8)
+        self.title = label("ThePlayer", "title")
+        self.title.setAttribute(Qt.WA_TransparentForMouseEvents)
+        box.addWidget(self.title,0,Qt.AlignCenter)
+        box.addSpacing(24)
+        self.open = button(None, open_file, "Open file  ·  Ctrl + O", width=198, height=54,
+                           text="Open file", style="open")
+        shadow(self.open, 20, 6, 90)
         self.info = label("or drop a video or audio file here", "hint")
         self.info.setAttribute(Qt.WA_TransparentForMouseEvents)
         box.addWidget(self.open, 0, Qt.AlignCenter)
         box.addSpacing(12)
         box.addWidget(self.info, 0, Qt.AlignCenter)
-        box.addStretch(49)
+        box.addStretch(44)
+
+    def set_audio(self, name=None):
+        self.open.setVisible(name is None)
+        self.info.setVisible(name is None)
+        title = self.title.fontMetrics().elidedText(name, Qt.ElideMiddle, 660) if name else "ThePlayer"
+        self.title.setText(title)
+
+
+class Choice(QComboBox):
+    def __init__(self):
+        super().__init__()
+        self.arrow = icon("arrow", 18, FADED)
+        self.setCursor(Qt.PointingHandCursor)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        p = QPainter(self)
+        self.arrow.paint(p, self.width()-26, (self.height()-18)//2, 18, 18)
+        p.end()
 
 
 class Panel(QFrame):
     def __init__(self, parent, title, width=338):
         super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
-        self.setFixedWidth(width)
+        self.setFixedWidth(width+24)
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.body = QFrame(self)
         self.body.setObjectName("panel")
-        row(self).addWidget(self.body)
+        row(self, margins=(12,10,12,16)).addWidget(self.body)
+        shadow(self.body, 23, 5, 125)
         self.box = QVBoxLayout(self.body)
         self.box.setContentsMargins(20,18,20,20)
         self.box.setSpacing(12)
@@ -289,11 +450,12 @@ class Panel(QFrame):
         self.box.addLayout(line)
 
     def show_at(self, anchor):
+        self.anchor = anchor
         self.adjustSize()
         pos = anchor.mapToGlobal(QPoint(anchor.width(), 0))
         bounds = anchor.screen().availableGeometry()
         x = max(bounds.left()+5, min(pos.x()-self.width()+12, bounds.right()-self.width()-6))
-        y = max(bounds.top()+4, pos.y()-self.height()-16)
+        y = max(bounds.top()+4, pos.y()-self.height())
         self.move(x, y)
         self.show()
 
@@ -305,7 +467,8 @@ class Panel(QFrame):
 
     def choice(self, name, items, current, action=None):
         self.box.addWidget(label(name, "muted"))
-        c = QComboBox()
+        c = Choice()
+        c.setAccessibleName(name)
         for text, value in items:
             c.addItem(text, value)
         c.setCurrentIndex(max(0,c.findData(current)))
