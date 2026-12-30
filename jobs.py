@@ -19,6 +19,7 @@ class Jobs(QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.poll)
         self.cache = Path(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation)) / "Captions"
+        self.indices = {}
 
     def key(self, media, track, source="", translated=False):
         parts = [track]
@@ -33,7 +34,12 @@ class Jobs(QObject):
 
     def restore(self, media, track, source="", translated=False):
         try:
-            data = json.loads(self.key(media,track,source,translated).read_text("utf8"))
+            index = self.key(media,track,source,translated)
+            data = json.loads(index.read_text("utf8"))
+            # Deleting a synced copy opts this source out of automatic sync.
+            # Explicit "Sync again" can still replace the marker.
+            if source and not translated and data == {"auto_sync": False}:
+                return True
             output = (self.cache / data["file"]).resolve()
             if self.cache not in output.parents or not output.is_file():
                 return False
@@ -43,10 +49,30 @@ class Jobs(QObject):
                 name = "Synced"
             elif name == "AI · Originál":
                 name = "AI · Original"
+            self.indices[output] = index
             self.ready.emit(str(output), name)
             return True
         except (OSError, ValueError, KeyError, TypeError):
             return False
+
+    def discard(self, path, synced):
+        output = Path(path).resolve()
+        if (output.parent.parent != self.cache.resolve() or
+                output.name not in ("sync.ass", "subtitles.srt")):
+            raise ValueError("Not a generated subtitle file")
+        if self.proc and output == self.output.resolve():
+            self.cancel()
+        index = self.indices.get(output)
+        if index and index.is_file():
+            # A newer translation of the same source can own this key now.
+            data = json.loads(index.read_text("utf8"))
+            if "file" in data and (self.cache / data["file"]).resolve() == output:
+                if synced:
+                    index.write_text(json.dumps({"auto_sync": False}), "utf8")
+                else:
+                    index.unlink(missing_ok=True)
+        output.unlink(missing_ok=True)
+        self.indices.pop(output, None)
 
     def start(self, media, track, duration, source="", target="", language="", inputs=None, fallback=True):
         self.cancel()
@@ -109,6 +135,7 @@ class Jobs(QObject):
                 index = self.text_indices.get(used.read_text("utf8")) if used.exists() else self.index
                 if index:
                     index.write_text(json.dumps(metadata), "utf8")
+                    self.indices[self.output.resolve()] = index
             except OSError:
                 pass
         elif percent != -1:

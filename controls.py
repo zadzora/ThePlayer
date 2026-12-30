@@ -1,8 +1,9 @@
 from PySide6.QtCore import Qt, QSize, QPoint, QPointF, QRectF
 from PySide6.QtGui import QPainter, QColor, QPen, QLinearGradient, QPainterPath
 from PySide6.QtWidgets import (QFrame, QLabel, QPushButton, QSlider, QWidget, QHBoxLayout,
-                               QVBoxLayout, QComboBox, QGraphicsDropShadowEffect)
-from art import WHITE, FADED, icon, scenery
+                               QVBoxLayout, QComboBox, QGraphicsDropShadowEffect,
+                               QListWidget, QListWidgetItem, QAbstractItemView)
+from art import WHITE, FADED, ACCENT, icon, scenery
 
 STYLE = """
 QWidget { color:white; font: 14px "Segoe UI"; }
@@ -66,6 +67,22 @@ QComboBox, QDoubleSpinBox {
 QComboBox:hover, QDoubleSpinBox:hover { border-color:rgba(230,235,255,125); }
 QComboBox::drop-down { border:none; width:30px; }
 QComboBox QAbstractItemView { background:#232645; selection-background-color:#4b558d; padding:4px; outline:0; }
+#trackMenu {
+    background:qlineargradient(x1:0,y1:0,x2:.8,y2:1,stop:0 #303962,stop:.55 #222748,stop:1 #292449);
+    border:1px solid rgba(212,224,255,90); border-radius:17px;
+}
+#trackList { background:transparent; border:none; padding:0; outline:0; }
+#trackList::item { border-radius:10px; background:transparent; }
+#trackList::item:hover { background:rgba(222,231,255,23); }
+#trackList::item:selected { background:rgba(153,187,255,44); }
+#trackList QScrollBar:vertical { width:6px; background:transparent; }
+#trackList QScrollBar::handle:vertical { background:rgba(216,226,255,110); border-radius:3px; min-height:24px; }
+#trackList QScrollBar::add-line:vertical, #trackList QScrollBar::sub-line:vertical { height:0; }
+#trackList QScrollBar::add-page:vertical, #trackList QScrollBar::sub-page:vertical { background:transparent; }
+#trackDetail { color:#b8c5e8; font-size:12px; }
+#deleteTrack { border-radius:13px; background:rgba(226,233,255,18); }
+#deleteTrack:hover, #deleteTrack:focus { background:rgba(246,90,121,175); }
+#deleteTrack:pressed { background:#b33558; }
 QToolTip { color:white; background:#25284b; border:1px solid #5b628c; padding:4px; }
 """
 
@@ -245,6 +262,7 @@ class Slider(QSlider):
         self.setMouseTracking(True)
         self.duration = duration
         self.change = change
+        self.sliderReleased.connect(lambda: self.change(self.value()))
         self.hover = None
         self.bubble = TimeBubble(self) if duration else None
 
@@ -295,7 +313,11 @@ class Slider(QSlider):
         self.hover = value
         if self.duration and self.duration():
             sec = self.duration()*value/self.maximum()
-            self.bubble.display(self.mapToGlobal(QPoint(round(self.x_for(value)),self.height()//2)),stamp(sec))
+            text = stamp(sec)
+            if self.isSliderDown():
+                seconds, ms = divmod(round(sec*1000),1000)
+                text = f"{stamp(seconds)}.{ms:03}"
+            self.bubble.display(self.mapToGlobal(QPoint(round(self.x_for(value)),self.height()//2)),text)
         self.update()
 
     def mousePressEvent(self, e):
@@ -315,9 +337,10 @@ class Slider(QSlider):
         if self.isSliderDown() and e.button()==Qt.LeftButton:
             self.setValue(self.at(e))
             self.setSliderDown(False)
-            self.change(self.value())
             if not self.rect().contains(e.position().toPoint()):
                 self.clear_preview()
+            elif self.duration:
+                self.preview(self.value())
 
     def clear_preview(self):
         self.hover = None
@@ -331,6 +354,8 @@ class Slider(QSlider):
         super().leaveEvent(e)
 
     def hideEvent(self, e):
+        if self.duration:
+            self.setSliderDown(False)
         self.clear_preview()
         super().hideEvent(e)
 
@@ -428,6 +453,90 @@ class Choice(QComboBox):
         p = QPainter(self)
         self.arrow.paint(p, self.width()-26, (self.height()-18)//2, 18, 18)
         p.end()
+
+
+class SubtitleChoice(Choice):
+    """Keep the combo's keyboard controls, with a separate button for deletion."""
+    def __init__(self, remove):
+        super().__init__()
+        self.remove = remove
+        self.setAccessibleName("Subtitle track")
+        self.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.add_track("no", "Off")
+
+    def add_track(self, sid, title, detail="", generated=False):
+        text = f"{title}  ·  {detail}" if detail else title
+        self.addItem(self.fontMetrics().elidedText(text, Qt.ElideMiddle, 238), sid)
+        self.setItemData(self.count()-1, (title, detail, generated), Qt.UserRole+1)
+
+    def showPopup(self):
+        menu = QWidget(self, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        menu.setAttribute(Qt.WA_TranslucentBackground)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        body = QFrame()
+        body.setObjectName("trackMenu")
+        row(menu).addWidget(body)
+        view = QListWidget()
+        view.setObjectName("trackList")
+        view.setCursor(Qt.PointingHandCursor)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        view.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
+        row(body, margins=(7,7,7,7)).addWidget(view)
+        width = self.width() + 40
+        bounds = self.screen().availableGeometry().adjusted(6,6,-6,-6)
+        height = min(16 + min(self.count(), 9)*38, bounds.height())
+        menu.setFixedSize(width, height)
+
+        def select(item):
+            index = view.row(item)
+            menu.close()
+            self.setCurrentIndex(index)
+            self.activated.emit(index)
+
+        def discard(index):
+            menu.close()
+            self.remove(self.itemData(index))
+
+        for i in range(self.count()):
+            title, detail, generated = self.itemData(i, Qt.UserRole+1)
+            item = QListWidgetItem(view)
+            item.setSizeHint(QSize(0,38))
+            item.setData(Qt.AccessibleTextRole, self.itemText(i))
+            item.setToolTip(title)
+            entry = QWidget()
+            line = row(entry, 8, (9,0,6,0))
+            current = i == self.currentIndex()
+            mark = label("", "trackDetail")
+            mark.setFixedWidth(18)
+            mark.setAlignment(Qt.AlignCenter)
+            if current or generated:
+                mark.setPixmap(icon("check" if current else "ai", 18, ACCENT).pixmap(18,18))
+            elif i:
+                mark.setText(str(self.itemData(i)))
+            line.addWidget(mark)
+            name = label("", "value" if current else "")
+            line.addWidget(name, 1)
+            if detail:
+                line.addWidget(label(detail, "trackDetail"))
+            if generated:
+                delete = button("close", lambda i=i: discard(i), f"Delete {title}", 17, 26, 26,
+                                style="deleteTrack")
+                delete.setFocusPolicy(Qt.TabFocus)
+                line.addWidget(delete)
+            available = width - 26 - line.sizeHint().width()
+            name.setText(name.fontMetrics().elidedText(title, Qt.ElideMiddle, available))
+            view.setItemWidget(item, entry)
+        view.setCurrentRow(self.currentIndex())
+        view.itemClicked.connect(select)
+        view.itemActivated.connect(select)
+        pos = self.mapToGlobal(QPoint(-20, self.height()+5))
+        if pos.y() + height > bounds.bottom():
+            pos.setY(self.mapToGlobal(QPoint(0,-height-5)).y())
+        menu.move(max(bounds.left(), min(pos.x(), bounds.right()-width)),
+                  max(bounds.top(), min(pos.y(), bounds.bottom()-height)))
+        menu.show()
+        view.setFocus()
+        view.scrollToItem(view.currentItem())
 
 
 class Panel(QFrame):

@@ -20,10 +20,10 @@ from PySide6.QtWidgets import (QApplication, QWidget, QVBoxLayout, QStackedWidge
 
 from art import icon, ACCENT, WHITE, INK
 from controls import (STYLE, Panel, Home, Glass, Backdrop, VideoOverlay, shadow,
-                      Slider, button, action_button, row, label, stamp)
+                      Slider, SubtitleChoice, button, action_button, row, label, stamp)
 from sound import NIGHT_DEFAULTS, filters
 from jobs import Jobs
-from subtitle_sources import LANGUAGES, SUBS, sidecars, text_sources
+from subtitle_sources import LANGUAGES, SUBS, language_code, sidecars, text_sources
 
 FORMATS = ("*.mp4 *.mkv *.m4v *.mov *.avi *.wmv *.webm *.flv *.mpg *.mpeg *.ts *.m2ts *.mts "
            "*.vob *.ogv *.3gp *.asf *.mxf *.mp3 *.m4a *.aac *.flac *.wav *.ogg *.opus *.wma *.aiff *.ac3 *.ape")
@@ -68,7 +68,10 @@ class Player(QWidget):
         self.window_timer.timeout.connect(self.finish_window_change)
         self.manual_hide = False
         self.task_active = False
-        self.last_preview = 0
+        self.preview_timer = QTimer(self, singleShot=True)
+        self.preview_timer.timeout.connect(self.send_preview)
+        self.last_preview = None
+        self.resume_after_scrub = False
         self.backdrop = Backdrop()
         self.build()
         self.hide_message.timeout.connect(self.clear_task)
@@ -144,10 +147,8 @@ class Player(QWidget):
         self.task = QWidget()
         self.task.setAttribute(Qt.WA_StyledBackground)
         self.task.setObjectName("task")
-        self.task.setMaximumWidth(560)
         task = row(self.task, 8, (18,5,7,5))
         self.status = label("","notice")
-        self.status.setWordWrap(True)
         task.addWidget(self.status,1)
         task.addWidget(button("close",self.dismiss,"Cancel or dismiss",17,29,29))
         main.addWidget(self.task, 0, Qt.AlignHCenter)
@@ -163,7 +164,8 @@ class Player(QWidget):
         self.elapsed = label("00:00","clock")
         self.total = label("00:00","clock")
         self.timeline = Slider(0,1000000,0,self.scrub,lambda:self.duration)
-        self.timeline.valueChanged.connect(self.preview_seek)
+        self.timeline.sliderPressed.connect(self.begin_scrub)
+        self.timeline.sliderMoved.connect(self.preview_seek)
         self.timeline.setAccessibleName("Playback position")
         seek.addWidget(self.elapsed)
         seek.addWidget(self.timeline,1)
@@ -392,7 +394,19 @@ class Player(QWidget):
 
     def progress(self, text):
         self.hide_message.stop()
+        # Measure a single line first. A wrapping QLabel prefers a narrower
+        # width even when the entire message fits beside the close button.
+        self.status.setWordWrap(False)
         self.status.setText(text)
+        self.task.ensurePolished()
+        layout = self.task.layout()
+        size = layout.sizeHint()
+        max_width = 560
+        if size.width() > max_width:
+            self.status.setWordWrap(True)
+            size.setWidth(max_width)
+            size.setHeight(layout.heightForWidth(size.width()))
+        self.task.setFixedSize(size)
         self.task_active = True
         self.task.setVisible(not self.manual_hide)
 
@@ -463,21 +477,36 @@ class Player(QWidget):
         if self.ready:
             self.engine.seek(delta,"relative","exact")
 
+    def begin_scrub(self):
+        self.resume_after_scrub = self.ready and not self.engine.pause
+        if self.resume_after_scrub:
+            self.engine.pause = True
+
     def preview_seek(self, val):
+        self.elapsed.setText(stamp(val*self.duration/self.timeline.maximum()))
+        if not self.preview_timer.isActive():
+            self.send_preview()
+
+    def send_preview(self):
         if not self.timeline.isSliderDown() or not self.ready or not self.duration:
             return
-        target = val*self.duration/self.timeline.maximum()
-        self.elapsed.setText(stamp(target))
-        now = time.monotonic()
-        if now-self.last_preview > .1:
-            self.last_preview = now
-            self.engine.command_async("seek",target,"absolute+keyframes")
+        target = self.timeline.value()*self.duration/self.timeline.maximum()
+        if target != self.last_preview:
+            self.last_preview = target
+            self.engine.command_async("seek",target,"absolute+exact")
+            # Pick up the latest movement even if the pointer has since stopped.
+            self.preview_timer.start(40)
 
     def scrub(self, val):
+        self.preview_timer.stop()
+        self.last_preview = None
         if self.ready and self.duration:
             self.engine.seek(val*self.duration/self.timeline.maximum(),"absolute","exact")
         else:
             self.timeline.setValue(0)
+        if self.ready and self.resume_after_scrub:
+            self.engine.pause = False
+        self.resume_after_scrub = False
 
     def update_volume(self):
         silent = self.engine.mute or not self.volume.value()
@@ -580,6 +609,8 @@ class Player(QWidget):
         self.click_timer.stop()
         self.reveal()
         self.ready = False
+        self.timeline.setSliderDown(False)
+        self.duration = 0
         self.media = path
         self.pending = subs
         self.source = ""
@@ -592,6 +623,8 @@ class Player(QWidget):
     def on_error(self):
         if self.engine.idle_active:
             self.ready = False
+            self.timeline.setSliderDown(False)
+            self.duration = 0
             self.media = ""
             self.stage.setCurrentWidget(self.home)
             self.home.set_audio()
@@ -624,6 +657,8 @@ class Player(QWidget):
 
     def closeEvent(self, event):
         QApplication.instance().removeEventFilter(self)
+        self.ready = False
+        self.timeline.setSliderDown(False)
         self.timer.stop()
         self.apply_timer.stop()
         self.click_timer.stop()
@@ -636,12 +671,10 @@ class Player(QWidget):
             return []
         return [t for t in self.engine.track_list if t["type"]==kind]
 
-    def choices(self, kind):
+    def audio_choices(self):
         items = []
-        for t in self.tracks(kind):
+        for t in self.tracks("audio"):
             title = t.get("title") or t.get("codec","")
-            if kind=="sub":
-                title = next((name for sid,name in self.generated.values() if sid==t["id"]),title)
             title = self.fontMetrics().elidedText(title,Qt.ElideMiddle,185)
             text = "  ·  ".join(str(s) for s in (t["id"], t.get("lang","").upper(), title) if s)
             items.append((text,t["id"]))
@@ -658,7 +691,7 @@ class Player(QWidget):
         panel = Panel(self,"Audio and playback")
         panel.box.setSpacing(9)
         if self.tracks("audio"):
-            panel.choice("Audio track", self.choices("audio"), self.engine.aid,self.change_audio)
+            panel.choice("Audio track", self.audio_choices(), self.engine.aid,self.change_audio)
         panel.choice("Playback speed", [(f"{v:g} ×",v) for v in (.5,.75,1,1.25,1.5,1.75,2)],
                      self.engine.speed, lambda v:setattr(self.engine,"speed",v))
         def night_label():
@@ -767,6 +800,61 @@ class Player(QWidget):
             self.engine.sub_delay = round(self.engine.sub_delay+delta,2)
             self.message(f"Subtitle delay  ·  {self.engine.sub_delay:+.2f} s")
 
+    def delete_generated(self, path, sid):
+        if path not in self.generated or self.generated[path][0] != sid:
+            return False
+        try:
+            active = self.engine.sid == sid
+            self.jobs.discard(path, self.generated[path][1] == "Synced")
+            self.engine.sub_remove(sid)
+            del self.generated[path]
+            if active:
+                self.engine.sid = "no"
+                self.engine.sub_delay = 0
+            return True
+        except (OSError, ValueError, RuntimeError, SystemError):
+            self.message("Unable to delete generated subtitles.")
+            return False
+
+    def subtitle_choice(self, tracks, refresh):
+        generated = {sid: (path, name) for path, (sid, name) in self.generated.items()}
+
+        def choose(index):
+            self.engine.sid = choice.itemData(index)
+            self.engine.sub_delay = 0
+            refresh()
+
+        def remove(sid):
+            if self.delete_generated(generated[sid][0], sid):
+                choice.removeItem(choice.findData(sid))
+                choice.setCurrentIndex(max(0,choice.findData(self.engine.sid)))
+                refresh()
+
+        choice = SubtitleChoice(remove)
+        languages = {code: name for name, code in LANGUAGES}
+        for track in tracks:
+            sid = track["id"]
+            title = track.get("title") or ""
+            if sid in generated:
+                name = generated[sid][1]
+                prefix, sep, code = name.partition(" · ")
+                choice.add_track(sid, prefix + sep + languages.get(code.lower(), code), generated=True)
+            elif track.get("external"):
+                filename = Path(track.get("external-filename") or "").name
+                choice.add_track(sid, title or filename or f"Track {sid}", "File")
+            else:
+                lang = track.get("lang") or ""
+                language = languages.get(language_code(lang), lang.upper())
+                codec = track.get("codec") or ""
+                detail = "SubRip" if codec == "subrip" else codec.upper()
+                if language and title and len(title) < 20:
+                    choice.add_track(sid, language, title)
+                else:
+                    choice.add_track(sid, title or language or f"Track {sid}", detail)
+        choice.setCurrentIndex(max(0,choice.findData(self.engine.sid)))
+        choice.activated.connect(choose)
+        return choice
+
     def captions_panel(self):
         if self.close_popup(self.cc):
             return
@@ -781,13 +869,16 @@ class Player(QWidget):
         else:
             panel.box.addWidget(action_button("Add and sync subtitles", lambda: run(self.add_dialog), "primary", 42))
             panel.note("ThePlayer matches subtitles to speech in the selected audio track. You can switch back to the original at any time.")
-            tracks = self.choices("sub")
+            tracks = self.tracks("sub")
             if tracks:
-                def choose(v):
-                    self.engine.sid = v
-                    self.engine.sub_delay = 0
-                    refresh()
-                choice = panel.choice("Subtitle track",[("Off","no")]+tracks,self.engine.sid,choose)
+                def current():
+                    return next((path for path,(sid,_) in self.generated.items() if sid==choice.currentData()),None)
+                def refresh():
+                    save.setEnabled(bool(current()))
+                    delay.setValue(self.engine.sub_delay)
+                choice = self.subtitle_choice(tracks, refresh)
+                panel.box.addWidget(label("Subtitle track", "muted"))
+                panel.box.addWidget(choice)
                 line = row()
                 line.addWidget(label("Subtitle delay"))
                 line.addStretch()
@@ -800,11 +891,6 @@ class Player(QWidget):
                 line.addWidget(delay)
                 panel.box.addLayout(line)
                 panel.scale("Size",50,200,round(self.engine.sub_scale*100),"%",self.subtitle_size)
-                def current():
-                    return next((path for path,(sid,_) in self.generated.items() if sid==choice.currentData()),None)
-                def refresh():
-                    save.setEnabled(bool(current()))
-                    delay.setValue(self.engine.sub_delay)
                 save = action_button("Save generated subtitles", lambda: run(lambda: self.export(current())))
                 if self.generated:
                     panel.box.addWidget(save)

@@ -1,10 +1,12 @@
 """Interaction tests with no audio output and no changes to user settings."""
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QPushButton, QSlider
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QListWidget, QPushButton, QSlider
 
 from player import Player
 
@@ -114,6 +116,50 @@ class ControlsTest(unittest.TestCase):
                         self.assertTrue(action.icon().isNull(), action.text())
                         self.assertEqual(action.text(), action.text().strip())
 
+    def test_subtitle_popup_selects_and_deletes_only_generated_tracks(self):
+        p = self.player
+        self.engine.sub_delay, self.engine.sub_scale, self.engine.sid = 0, 1, 4
+        self.engine.track_list = [
+            dict(type="sub", id=1, lang="eng", codec="subrip"),
+            dict(type="sub", id=2, external=True, title="Original.srt"),
+            dict(type="sub", id=3, external=True, title="AI · CS"),
+            dict(type="sub", id=4, external=True, title="Synced"),
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            p.jobs.cache = Path(folder).resolve()
+            for sid, name in [(3, "AI · CS"), (4, "Synced")]:
+                path = p.jobs.cache / str(sid) / "subtitles.srt"
+                path.parent.mkdir()
+                path.touch()
+                p.generated[str(path)] = (sid, name)
+            p.captions_panel()
+            panel = self.app.activePopupWidget()
+            combo = panel.findChild(QComboBox)
+
+            def open_list():
+                QTest.mouseClick(combo, Qt.LeftButton)
+                self.app.processEvents()
+                return self.app.activePopupWidget()
+
+            for count in (2, 1):
+                popup = open_list()
+                buttons = popup.findChildren(QPushButton, "deleteTrack")
+                self.assertEqual(len(buttons), count)
+                pos = buttons[0].mapTo(popup, buttons[0].rect().center())
+                QTest.mouseClick(popup.windowHandle(), Qt.LeftButton, pos=pos)
+                self.app.processEvents()
+                self.assertEqual(combo.currentData(), 4 if count == 2 else "no")
+                self.assertEqual(len(p.generated), count-1)
+                self.engine.sub_remove.assert_called_with(5-count)
+            self.assertFalse(list(p.jobs.cache.glob("*/subtitles.srt")))
+            popup = open_list()
+            self.assertFalse(popup.findChildren(QPushButton, "deleteTrack"))
+            view = popup.findChild(QListWidget)
+            self.assertEqual(view.count(), 3)
+            QTest.mouseClick(view.viewport(), Qt.LeftButton, pos=view.visualItemRect(view.item(2)).center())
+            self.assertEqual(self.engine.sid, 2)
+            panel.close()
+
     def test_translation_source_and_audio_override(self):
         p = self.player
         p.media = "video.mkv"
@@ -162,6 +208,26 @@ class ControlsTest(unittest.TestCase):
         self.assertFalse(p.overlay.isVisible())
         self.assertIs(p.bottom.window(), p)
         self.assertIs(p.top.window(), p)
+
+    def test_notice_fits_progress_and_wraps_long_messages(self):
+        p = self.player
+        p.resize(p.minimumSize())
+        for percent in (15, 100, 0):
+            text = f"Detecting speech   ·   {percent}%"
+            p.progress(text)
+            self.app.processEvents()
+            self.assertFalse(p.status.wordWrap())
+            self.assertGreaterEqual(p.status.width(), p.status.fontMetrics().horizontalAdvance(text))
+            self.assertGreaterEqual(p.status.height(), p.status.fontMetrics().height())
+        single_height = p.task.height()
+        p.progress("Reading " + "a long subtitle track title " * 7)
+        self.app.processEvents()
+        self.assertLessEqual(p.task.width(), 560)
+        self.assertGreater(p.task.height(), single_height)
+        self.assertGreaterEqual(p.status.height(), p.status.heightForWidth(p.status.width()))
+        p.progress("Detecting speech   ·   1%")
+        self.app.processEvents()
+        self.assertEqual(p.task.height(), single_height)
 
     def test_notices_float_without_moving_video_or_subtitles(self):
         p = self.player
@@ -249,7 +315,9 @@ class ControlsTest(unittest.TestCase):
         for _ in range(3):
             p.fullscreen()
             p.moved -= 4
-            with patch.object(p.bottom, "underMouse", return_value=False):
+            # Simulate an idle pointer even if the desktop mouse is moving.
+            with patch("player.QCursor.pos", return_value=p.last_mouse), \
+                    patch.object(p.bottom, "underMouse", return_value=False):
                 p.tick()
             self.assertTrue(p.bottom.isHidden())
             p.escape()
@@ -313,3 +381,36 @@ class ControlsTest(unittest.TestCase):
             self.assertEqual((reference,precision),("absolute","exact"))
         bar.hide()
         self.assertFalse(bar.bubble.isVisible())
+
+    def test_drag_previews_exact_time_and_holds_last_small_move(self):
+        bar = self.player.timeline
+        self.player.duration = 12.5
+        bar.setFixedWidth(1018)  # 1000 pixels between the ends of the track
+        point = QPoint(509,18)
+        QTest.mousePress(bar, Qt.LeftButton, pos=point)
+        self.assertTrue(self.engine.pause)
+        self.engine.command_async.assert_called_once_with("seek",6.25,"absolute+exact")
+        self.assertEqual(bar.bubble.text,"00:06.250")
+
+        point += QPoint(2,0)
+        QTest.mouseMove(bar, point)
+        QTest.qWait(120)
+        self.engine.command_async.assert_called_with("seek",6.275,"absolute+exact")
+        self.assertEqual(self.engine.command_async.call_count,2)
+        self.assertEqual(bar.bubble.text,"00:06.275")
+        self.assertTrue(self.engine.pause)
+        QTest.mouseRelease(bar, Qt.LeftButton, pos=point)
+        self.assertFalse(self.engine.pause)
+
+    def test_release_commits_latest_position_and_preserves_pause(self):
+        bar = self.player.timeline
+        self.engine.pause = True
+        QTest.mousePress(bar, Qt.LeftButton, pos=QPoint(200,18))
+        QTest.mouseMove(bar, QPoint(202,18))
+        QTest.mouseRelease(bar, Qt.LeftButton, pos=QPoint(204,18))
+        target = self.player.duration*bar.value()/bar.maximum()
+        self.engine.seek.assert_called_once_with(target,"absolute","exact")
+        self.engine.command_async.reset_mock()
+        QTest.qWait(100)
+        self.engine.command_async.assert_not_called()
+        self.assertTrue(self.engine.pause)

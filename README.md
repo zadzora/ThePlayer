@@ -26,7 +26,9 @@ To add ThePlayer to the **Open with** menu for your Windows account, run `.\regi
 
 Drop a video or audio file into the window or select **Open file**. Use the clock icon to reopen a recent file or clear the list. Open **Audio and playback** to switch audio tracks or change playback speed.
 
-The controls float over the video. Click the video once to hide the playback controls and again to bring them back. The picture stays the same size, and text subtitles move above the controls while they are visible. The top bar stays visible in normal and maximized windows. Double-click the video or press **F** to toggle full screen. Press **Space** to pause or resume. Hover over the timeline to see the time, then click or drag to seek.
+The controls float over the video. Click the video once to hide the playback controls and again to bring them back. The picture stays the same size, and text subtitles move above the controls while they are visible. The top bar stays visible in normal and maximized windows. Double-click the video or press **F** to toggle full screen. Press **Space** to pause or resume.
+
+Hover over the timeline to see the time, or click to jump to a position. Hold and drag to preview the frame at the selected time. The tooltip shows milliseconds while you drag. When you release the mouse, playback resumes if it was playing or stays paused if it was paused.
 
 ![ThePlayer showing a video behind the translucent controls](docs/playback.png)
 
@@ -48,9 +50,11 @@ Night mode mixes audio down to stereo. It can emphasize voices but cannot fully 
 
 Drop an **SRT, ASS, SSA, or VTT** file into the player with your video or during playback. ThePlayer also looks for matching files beside the video, such as `Movie.srt` or `Movie.en.srt`.
 
-The original subtitles appear immediately. In the background, ThePlayer compares their timing with speech in the selected audio track. It can correct offsets of up to five minutes and common frame rate differences. If the match is weak, it keeps the original timing. Different cuts, dubbed audio, and sparse dialogue can reduce accuracy.
+The original subtitles appear immediately. In the background, ThePlayer compares their timing with speech in the selected audio track. It can correct offsets of up to five minutes and common frame rate differences. If a single adjustment does not work, ThePlayer checks other subtitle files named for the video. It can use their timing when every line matches in order and the audio confirms the match. Otherwise, it keeps the original timing. Different cuts, dubbed audio, and sparse dialogue can reduce accuracy.
 
 Open **CC** to switch tracks, turn subtitles off, adjust size or delay, or sync again.
+
+In **CC → Subtitle track**, select **×** beside an AI or synced track to delete its cached copy. Deleting the active track turns subtitles off. If you delete a synced copy, the player keeps the original timing for that file until you choose **Sync again**. Embedded tracks, original files and copies you saved yourself are preserved.
 
 ### Generate and translate subtitles
 

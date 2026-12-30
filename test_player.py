@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import subprocess
 import unittest
+from unittest.mock import Mock
 
 import numpy as np
 from captions import estimate, STEP, load_subs
@@ -36,6 +37,54 @@ class TimingTests(unittest.TestCase):
 
 
 class CaptionCacheTests(unittest.TestCase):
+    def test_discard_preserves_original_and_prevents_automatic_recreation(self):
+        with tempfile.TemporaryDirectory() as folder:
+            jobs = Jobs(None)
+            jobs.cache = Path(folder).resolve() / "Captions"
+            original = Path(folder) / "subtitles.srt"
+            original.write_text("original", "utf8")
+            movie = Path(folder) / "clip.mkv"
+            movie.touch()
+            output = jobs.cache / "tmp1" / "subtitles.srt"
+            output.parent.mkdir(parents=True)
+            output.touch()
+            index = jobs.key(movie, 1, original)
+            index.write_text(json.dumps({"file": "tmp1/subtitles.srt", "name": "Synced"}), "utf8")
+            ready = Mock()
+            jobs.ready.connect(ready)
+            self.assertTrue(jobs.restore(movie, 1, original))
+            ready.assert_called_once()
+            jobs.discard(output, synced=True)
+            self.assertFalse(output.exists())
+            self.assertTrue(jobs.restore(movie, 1, original))
+            ready.assert_called_once()
+            with self.assertRaises(ValueError):
+                jobs.discard(original, synced=False)
+            self.assertEqual(original.read_text("utf8"), "original")
+
+    def test_discard_targets_only_the_selected_output(self):
+        with tempfile.TemporaryDirectory() as folder:
+            jobs = Jobs(None)
+            jobs.cache = Path(folder).resolve()
+            movie = jobs.cache / "clip.mkv"
+            movie.touch()
+            index = jobs.key(movie, 1)
+            outputs = [jobs.cache / name / "subtitles.srt" for name in ("tmp1", "tmp2")]
+            for output in outputs:
+                output.parent.mkdir()
+                output.touch()
+                index.write_text(json.dumps({"file": str(output.relative_to(jobs.cache)), "name": "AI"}), "utf8")
+                self.assertTrue(jobs.restore(movie, 1))
+            jobs.output = outputs[1]
+            jobs.folder = jobs.output.parent
+            proc = jobs.proc = Mock()
+            jobs.discard(outputs[0], synced=False)
+            proc.kill.assert_not_called()
+            self.assertTrue(index.exists() and outputs[1].exists())
+            jobs.discard(outputs[1], synced=False)
+            proc.kill.assert_called_once()
+            self.assertFalse(index.exists() or outputs[1].exists())
+
     def test_restored_track_names(self):
         with tempfile.TemporaryDirectory() as folder:
             jobs = Jobs(None)

@@ -46,6 +46,41 @@ class SubtitleInputTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             captions.read_input(self.job, Mock())
 
+    def test_webvtt_saved_with_srt_extension(self):
+        self.srt.write_bytes(b"WEBVTT\r\n\r\n00:00:02.030 --> 00:00:04.567\r\nOne\r\nTwo\r\n")
+        cue, = captions.load_subs(self.srt)
+        self.assertEqual((cue.start, cue.end, cue.plaintext), (2030, 4567, "One\nTwo"))
+
+    def test_sync_reuses_only_identical_lines_with_verified_timing(self):
+        source = self.folder / "other-cut.srt"
+        source.write_text(self.srt.read_text("utf8").replace("02,030", "01,000"), "utf8")
+        job = dict(self.job, source=str(source))
+        subs = captions.load_subs(source)
+        voice = Mock()
+        with patch("captions.estimate", side_effect=ValueError("ambiguous")) as estimate:
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                captions.match_timing(job, subs, voice)
+            self.assertEqual(estimate.call_count, 2)
+            self.assertEqual(subs[0].start, 1000)
+        with patch("captions.estimate", side_effect=[ValueError(), (0, 1)]) as estimate:
+            self.assertEqual(captions.match_timing(job, subs, voice), (0, 1, True))
+            self.assertEqual(subs[0].start, 2030)
+            self.assertEqual(captions.load_subs(source)[0].start, 1000)
+            self.assertEqual(estimate.call_args.args[1][0], (2030, 4567))
+        self.srt.write_text(self.srt.read_text("utf8").replace("Brave", "Smith"), "utf8")
+        with patch("captions.estimate", side_effect=ValueError("ambiguous")) as estimate:
+            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                captions.match_timing(job, captions.load_subs(source), voice)
+            estimate.assert_called_once()
+
+    def test_worker_component_error_does_not_blame_audio(self):
+        (self.folder / "request.json").write_text(json.dumps(dict(self.job, source=str(self.srt))), "utf8")
+        with patch("captions.sync", side_effect=captions.zlib.error("incorrect header check")):
+            self.assertEqual(captions.main(self.folder), 1)
+        message, percent, _ = json.loads((self.folder / "progress.json").read_text("utf8"))
+        self.assertEqual(percent, -1)
+        self.assertIn("Restart ThePlayer", message)
+
     def test_no_audio_or_translation_needed(self):
         self.job.update(track=None, target="en")
         self.job["inputs"][0]["language"] = "en"

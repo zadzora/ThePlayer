@@ -6,10 +6,12 @@ import re
 import sys
 import textwrap
 import traceback
+import zlib
 
 import numpy as np
 import pysubs2
 from dialogue import Names, translate_cues, translate_names
+from subtitle_sources import sidecars
 
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / "models"
@@ -75,8 +77,9 @@ def load_subs(path):
         text = raw.decode(enc)
     except UnicodeDecodeError:
         text = raw.decode("cp1250", "replace")
-    ext = Path(path).suffix.lower()[1:]
-    subs = pysubs2.SSAFile.from_string(text, format_="vtt" if ext == "vtt" else ext)
+    text = text.replace("\r\n", "\n")
+    ext = "vtt" if text.startswith("WEBVTT") else Path(path).suffix.lower()[1:]
+    subs = pysubs2.SSAFile.from_string(text, format_=ext)
     if not subs:
         raise ValueError("This file contains no readable subtitles.")
     return subs
@@ -86,12 +89,12 @@ def estimate(voice, spans):
     """Cross-correlate the speech pattern with each likely frame-rate conversion."""
     voice = np.asarray(voice, dtype=float)
     n = len(voice)
-    uncertain = "No reliable match found. The original timing is unchanged."
+    uncertain = "No reliable match. Timing unchanged. Try subtitles for this release."
     if n < 60 or len(spans) < 2 or (voice > 0.45).sum() < 24:
         raise ValueError(uncertain)
     spans = np.array(spans, dtype=float) / (1000 * STEP)
     fft_size = 1 << (2*n - 1).bit_length()
-    voice -= voice.mean()
+    voice = voice - voice.mean()
     norm = np.linalg.norm(voice)
     spectrum = np.fft.rfft(voice, fft_size)
     limit = min(int(300 / STEP), n // 2)
@@ -127,10 +130,39 @@ def estimate(voice, spans):
     return shift * STEP, rate
 
 
+def speech_spans(subs):
+    return [(e.start, e.end) for e in subs if not e.is_comment and e.end > e.start
+            and re.search(r"\w", e.plaintext) and not re.fullmatch(r"\s*\[.*?\]\s*", e.plaintext)]
+
+
+def match_timing(job, subs, voice):
+    try:
+        offset, factor = estimate(voice, speech_spans(subs))
+        return offset, factor, False
+    except ValueError:
+        # A different cut may need per-cue timings. Only borrow them when
+        # every line matches in order and the audio confirms the other file.
+        for path in sidecars(job["media"]):
+            if path == Path(job["source"]):
+                continue
+            try:
+                other = load_subs(path)
+                if len(other) != len(subs) or any(
+                    a.plaintext != b.plaintext or a.is_comment != b.is_comment or b.end <= b.start
+                    for a, b in zip(subs, other)
+                ):
+                    continue
+                offset, factor = estimate(voice, speech_spans(other))
+            except (OSError, ValueError, pysubs2.Pysubs2Error):
+                continue
+            for event, timed in zip(subs, other):
+                event.start, event.end = timed.start, timed.end
+            return offset, factor, True
+        raise
+
+
 def sync(job, report):
     subs = load_subs(job["source"])
-    spans = [(e.start, e.end) for e in subs if not e.is_comment and e.end > e.start
-             and re.search(r"\w", e.plaintext) and not re.fullmatch(r"\s*\[.*?\]\s*", e.plaintext)]
     from faster_whisper.vad import get_vad_model
     model = get_vad_model()
     parts = []
@@ -140,12 +172,19 @@ def sync(job, report):
     if not parts:
         raise ValueError("No audio found.")
     report("Matching subtitles to speech", 96)
-    offset, factor = estimate(np.concatenate(parts), spans)
+    offset, factor, borrowed = match_timing(job, subs, np.concatenate(parts))
+    # Speech detection can lag the authored cue by a few 32 ms frames.
+    if factor == 1 and abs(offset) <= 3 * STEP:
+        offset = 0
     for e in subs:
         e.start = max(0, round(e.start * factor + offset*1000))
         e.end = max(0, round(e.end * factor + offset*1000))
     subs.events = [e for e in subs if e.end > e.start]
     subs.save(job["out"], encoding="utf-8")
+    if borrowed:
+        return "Subtitles synced using a matching subtitle file."
+    if not offset and factor == 1:
+        return "Subtitles already in sync."
     return f"Subtitles synced  ·  {offset:+.2f} s" + (f"  ·  ×{factor:.4f}" if factor != 1 else "")
 
 
@@ -357,6 +396,12 @@ def main(folder):
         report(result, 100)
     except Exception as error:
         (folder / "error.log").write_text(traceback.format_exc(), "utf8")
-        report(str(error) if isinstance(error, ValueError) else "Processing failed. Try another audio track.", -1)
+        if isinstance(error, (ImportError, zlib.error)):
+            message = "Could not load a player component. Restart ThePlayer and try again."
+        elif isinstance(error, ValueError):
+            message = str(error)
+        else:
+            message = "Subtitle processing failed. See the error log in the Captions folder."
+        report(message, -1)
         return 1
     return 0
